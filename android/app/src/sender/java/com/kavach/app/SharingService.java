@@ -31,6 +31,7 @@ public class SharingService extends Service {
     private long retryAfter = 0;
     private int failures = 0;
     private String notified = "";
+    private interface Capture { void run() throws Exception; }
 
     @Override public void onCreate() {
         super.onCreate();
@@ -40,7 +41,7 @@ public class SharingService extends Service {
         Notification notification = notification("Sharing selected data. Tap to review or stop.");
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(1, notification);
-        // A newly owner-started session must never collect activity from a paused period.
+        // A newly owner-started session never imports activity from a paused period.
         long now = System.currentTimeMillis();
         Wire.prefs(this).edit().putLong("call_since", now).putLong("sms_since", now)
                 .putLong("call_cursor", 0).putLong("sms_cursor", 0).remove("battery_snapshot").apply();
@@ -71,6 +72,16 @@ public class SharingService extends Service {
                 && channel.getImportance() != NotificationManager.IMPORTANCE_NONE
                 && (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED);
     }
+    private String captureSafely(String category, Capture capture) {
+        try { capture.run(); return ""; }
+        catch (SecurityException error) {
+            Wire.prefs(this).edit().putBoolean(category, false).apply();
+            try { Vault.dropKind(this, category); } catch (Exception ignored) { }
+            return category + " access was denied; that category was disabled. ";
+        } catch (Exception error) {
+            return category + " capture paused: " + error.getMessage() + ". ";
+        }
+    }
     private void cycle() {
         if (!active()) { stopSelf(); return; }
         if (System.currentTimeMillis() < retryAfter) return;
@@ -79,9 +90,10 @@ public class SharingService extends Service {
                 Wire.prefs(this).edit().putString("sync_error", "Sharing stopped because its notifications were disabled").putBoolean("active", false).apply();
                 stopSelf(); return;
             }
-            captureBattery();
-            captureProvider("call", CallLog.Calls.CONTENT_URI, Manifest.permission.READ_CALL_LOG);
-            captureProvider("sms", Uri.parse("content://sms"), Manifest.permission.READ_SMS);
+            // A full queue or one unavailable provider must not prevent draining uploads.
+            String warnings = captureSafely("battery", this::captureBattery);
+            warnings += captureSafely("call", () -> captureProvider("call", CallLog.Calls.CONTENT_URI, Manifest.permission.READ_CALL_LOG));
+            warnings += captureSafely("sms", () -> captureProvider("sms", Uri.parse("content://sms"), Manifest.permission.READ_SMS));
             Wire.flush(this);
             if (!active()) return;
             Wire.api(this, "POST", "/v1/heartbeat", new JSONObject());
@@ -100,7 +112,7 @@ public class SharingService extends Service {
                             .setContentIntent(open).setAutoCancel(true).build());
             }
             failures = 0;
-            Wire.prefs(this).edit().putLong("last_sync", System.currentTimeMillis()).putString("sync_error", "").apply();
+            Wire.prefs(this).edit().putLong("last_sync", System.currentTimeMillis()).putString("sync_error", warnings.trim()).apply();
         } catch (Exception error) {
             failures = Math.min(failures + 1, 4);
             retryAfter = System.currentTimeMillis() + Math.min(300000, 15000L * (1L << failures));
@@ -114,8 +126,7 @@ public class SharingService extends Service {
         Intent state = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (state == null) return;
         JSONObject body = new JSONObject();
-        int scale = state.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
-        int value = state.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+        int scale = state.getIntExtra(BatteryManager.EXTRA_SCALE, -1), value = state.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
         if (level && scale > 0 && value >= 0) body.put("percent", Math.round(value * 100f / scale));
         if (charging) {
             int status = state.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN);
@@ -149,20 +160,17 @@ public class SharingService extends Service {
         }
         long since = Wire.prefs(this).getLong(kind + "_since", System.currentTimeMillis());
         long lastId = Wire.prefs(this).getLong(kind + "_cursor", 0);
-        String[] columns = kind.equals("call")
-                ? new String[]{"_id", "date", "number", "cached_name", "type", "duration"}
-                : new String[]{"_id", "date", "address", "body", "type"};
+        String[] columns = kind.equals("call") ? ProviderSchema.callColumns() : ProviderSchema.smsColumns();
         String selection = "date >= ? AND _id > ?" + (kind.equals("sms") ? " AND type IN (1,2)" : "");
         try (Cursor cursor = getContentResolver().query(uri, columns, selection,
                 new String[]{Long.toString(since), Long.toString(lastId)}, "_id ASC")) {
             if (cursor == null) return;
             int count = 0;
             while (cursor.moveToNext() && count++ < 50 && active() && Wire.prefs(this).getBoolean(kind, false)) {
-                long id = cursor.getLong(0); long date = cursor.getLong(1);
+                long id = cursor.getLong(0), date = cursor.getLong(1);
                 JSONObject body = new JSONObject().put("number", cursor.isNull(2) ? "Unknown" : cursor.getString(2)).put("occurred_at", date);
                 if (kind.equals("call")) {
-                    int type = cursor.getInt(4);
-                    String direction = switch (type) {
+                    String direction = switch (cursor.getInt(4)) {
                         case CallLog.Calls.INCOMING_TYPE -> "Incoming";
                         case CallLog.Calls.OUTGOING_TYPE -> "Outgoing";
                         case CallLog.Calls.MISSED_TYPE -> "Missed";
@@ -184,12 +192,9 @@ public class SharingService extends Service {
         }
     }
     @Override public void onDestroy() {
-        running = false;
-        Wire.prefs(this).edit().putBoolean("active", false).apply();
-        worker.shutdownNow();
-        getSystemService(NotificationManager.class).cancel(2);
-        stopForeground(STOP_FOREGROUND_REMOVE);
-        super.onDestroy();
+        running = false; Wire.prefs(this).edit().putBoolean("active", false).apply();
+        worker.shutdownNow(); getSystemService(NotificationManager.class).cancel(2);
+        stopForeground(STOP_FOREGROUND_REMOVE); super.onDestroy();
     }
     @Override public IBinder onBind(Intent intent) { return null; }
 }
