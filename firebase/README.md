@@ -19,11 +19,20 @@ Shared backend for all three apps. Nothing here is app-specific.
 
 ## Deploy
 
+Deployment is wired by [`../firebase.json`](../firebase.json) at the repo root,
+which maps these files to the Firestore rules and index targets.
+
 ```bash
 npm install -g firebase-tools
 firebase login
+firebase use <your-project-id>   # select the Firebase project
 firebase deploy --only firestore:rules,firestore:indexes
 ```
+
+Note: `firestore.indexes.json` holds only genuine composite indexes (currently
+`commands`). Single-field ordering (e.g. `sms`/`calls`/`locations` by `ts`) is
+served by Firestore's automatic single-field indexes — listing those as
+composite indexes would be rejected on deploy.
 
 ## Security model (summary)
 

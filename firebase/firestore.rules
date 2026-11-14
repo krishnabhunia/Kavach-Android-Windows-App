@@ -41,10 +41,15 @@ service cloud.firestore {
       allow create: if isSignedIn()
                     && request.auth.uid == request.resource.data.deviceUid;
 
-      // Either side may update the record (status, battery, fcmToken).
+      // Either side may update mutable fields (status, battery, fcmToken),
+      // but the paired identities must never change — otherwise a child could
+      // claim ownership (and read all telemetry) or a parent could seize the
+      // device's write role.
       allow update: if isSignedIn()
                     && (request.auth.uid == resource.data.deviceUid
-                        || request.auth.uid == resource.data.ownerUid);
+                        || request.auth.uid == resource.data.ownerUid)
+                    && request.resource.data.ownerUid == resource.data.ownerUid
+                    && request.resource.data.deviceUid == resource.data.deviceUid;
 
       allow delete: if false;
 

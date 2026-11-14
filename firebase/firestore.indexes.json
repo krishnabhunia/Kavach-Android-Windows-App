@@ -1,27 +1,6 @@
 {
   "indexes": [
     {
-      "collectionGroup": "sms",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "ts", "order": "DESCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "calls",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "ts", "order": "DESCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "locations",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "ts", "order": "DESCENDING" }
-      ]
-    },
-    {
       "collectionGroup": "commands",
       "queryScope": "COLLECTION",
       "fields": [

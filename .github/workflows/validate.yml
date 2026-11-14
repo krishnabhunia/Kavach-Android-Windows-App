@@ -14,7 +14,7 @@ jobs:
       - name: Required files present
         run: |
           set -e
-          required="README.md docs/DESIGN.md docs/DATA_MODEL.md docs/SECURITY.md firebase/firestore.rules firebase/firestore.indexes.json android/sender/README.md android/receiver/README.md windows/receiver/README.md"
+          required="README.md docs/DESIGN.md docs/DATA_MODEL.md docs/SECURITY.md firebase.json firebase/firestore.rules firebase/firestore.indexes.json android/sender/README.md android/receiver/README.md windows/receiver/README.md"
           for f in $required; do
             if [ -f "$f" ]; then
               echo "ok: $f"
@@ -24,9 +24,10 @@ jobs:
             fi
           done
 
-      - name: Firestore indexes is valid JSON
+      - name: JSON files are valid
         run: |
           python3 -c "import json; json.load(open('firebase/firestore.indexes.json')); print('firestore.indexes.json: valid JSON')"
+          python3 -c "import json; json.load(open('firebase.json')); print('firebase.json: valid JSON')"
 
       - name: Firestore rules header present
         run: |
