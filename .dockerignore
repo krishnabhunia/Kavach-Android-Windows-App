@@ -1,0 +1,10 @@
+.git
+.env
+state
+.venv
+dist
+android
+windows
+*.jks
+*setup.json
+*invite.json
