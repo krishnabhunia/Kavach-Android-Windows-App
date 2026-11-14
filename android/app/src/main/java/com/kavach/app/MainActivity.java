@@ -20,8 +20,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.text.InputType;
-import android.view.Gravity;
-import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -33,22 +31,20 @@ import android.widget.TextView;
 import android.widget.Toast;
 import java.text.DateFormat;
 import java.util.Date;
-import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Shared native UI with distinct Sender and Receiver application IDs and permissions. */
+/** Shared native UI; only the sender flavor declares sensitive permissions. */
 public class MainActivity extends Activity {
     private static final int NAVY = Color.rgb(23, 36, 64), BLUE = Color.rgb(83, 100, 237);
     private LinearLayout root, content;
     private String page = "Home", filter = "all", pendingPermission = "";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
-    private boolean refreshing = false;
-    private boolean visible = false;
+    private boolean refreshing = false, visible = false;
     private CancellationSignal locationCancellation;
     private final AtomicBoolean locationFinished = new AtomicBoolean(true);
     private JSONObject locatingRequest;
@@ -62,19 +58,16 @@ public class MainActivity extends Activity {
         }
     };
     @Override public void onCreate(Bundle state) {
-        super.onCreate(state);
-        UpdateJob.schedule(this);
-        render();
+        super.onCreate(state); UpdateJob.schedule(this); render();
         async(() -> Wire.checkUpdate(this), () -> { if (page.equals("Settings")) render(); }, false);
     }
     @Override public void onResume() {
-        super.onResume(); visible = true;
-        handler.removeCallbacks(ticker); handler.post(ticker);
+        super.onResume(); visible = true; handler.removeCallbacks(ticker); handler.post(ticker);
     }
     @Override public void onStop() {
         visible = false; handler.removeCallbacks(ticker);
-        if (locationCancellation != null) {
-            locationCancellation.cancel();
+        if (!locationFinished.get()) {
+            if (locationCancellation != null) locationCancellation.cancel();
             finishLocation(null, "cancelled");
         }
         super.onStop();
@@ -92,8 +85,7 @@ public class MainActivity extends Activity {
     private LinearLayout card(String title) {
         LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(16), dp(12), dp(16), dp(12)); box.setBackground(shape(Color.WHITE));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2); params.setMargins(0, dp(6), 0, dp(6));
-        content.addView(box, params);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2); params.setMargins(0, dp(6), 0, dp(6)); content.addView(box, params);
         if (!title.isEmpty()) { TextView heading = text(title, 18, NAVY); heading.setTypeface(null, Typeface.BOLD); box.addView(heading); }
         return box;
     }
@@ -103,19 +95,19 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2); params.setMargins(0, dp(6), 0, dp(2));
         parent.addView(button, params); button.setOnClickListener(view -> action.run()); return button;
     }
-    private void message(String title, String body) { if (!isFinishing()) new AlertDialog.Builder(this).setTitle(title).setMessage(body).setPositiveButton("OK", null).show(); }
+    private void message(String title, String body) {
+        if (!isFinishing() && !isDestroyed()) new AlertDialog.Builder(this).setTitle(title).setMessage(body).setPositiveButton("OK", null).show();
+    }
     private void async(Work work, Runnable done, boolean showError) {
         if (io.isShutdown()) return;
         io.execute(() -> {
-            try { work.run(); runOnUiThread(() -> { if (!isFinishing()) done.run(); }); }
-            catch (Exception error) {
-                if (showError) runOnUiThread(() -> message("Action not completed", String.valueOf(error.getMessage())));
-            }
+            try { work.run(); runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) done.run(); }); }
+            catch (Exception error) { if (showError) runOnUiThread(() -> message("Action not completed", String.valueOf(error.getMessage()))); }
         });
     }
     private String when(long value) { return value == 0 ? "Not yet" : DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(value)); }
     private void render() {
-        if (isFinishing()) return;
+        if (isFinishing() || isDestroyed()) return;
         root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Color.rgb(244, 246, 252));
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             var bars = insets.getInsets(WindowInsets.Type.systemBars()); view.setPadding(bars.left, bars.top, bars.right, bars.bottom); return insets;
@@ -123,14 +115,12 @@ public class MainActivity extends Activity {
         TextView title = text("  Kavach " + (BuildConfig.IS_SENDER ? "Sender" : "Receiver"), 24, Color.WHITE);
         title.setTypeface(null, Typeface.BOLD); title.setBackgroundColor(NAVY); title.setPadding(dp(10), dp(18), dp(10), dp(18)); root.addView(title);
         ScrollView scroll = new ScrollView(this); content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(16), dp(10), dp(16), dp(16)); scroll.addView(content);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        content.setPadding(dp(16), dp(10), dp(16), dp(16)); scroll.addView(content); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout navigation = new LinearLayout(this);
         for (String item : new String[]{"Home", "Activity", "Devices", "Settings"}) {
             Button tab = new Button(this); tab.setText(item); tab.setAllCaps(false); tab.setTextSize(12);
             tab.setTextColor(item.equals(page) ? BLUE : NAVY); tab.setBackgroundColor(item.equals(page) ? Color.rgb(226, 231, 255) : Color.WHITE);
-            navigation.addView(tab, new LinearLayout.LayoutParams(0, dp(56), 1));
-            tab.setOnClickListener(view -> { page = item; render(); });
+            navigation.addView(tab, new LinearLayout.LayoutParams(0, dp(56), 1)); tab.setOnClickListener(view -> { page = item; render(); });
         }
         root.addView(navigation); setContentView(root);
         try {
@@ -160,8 +150,7 @@ public class MainActivity extends Activity {
         note(box, "v" + BuildConfig.VERSION_NAME + (BuildConfig.DEBUG ? " • disposable preview build" : ""));
     }
     private void senderHome() throws Exception {
-        JSONObject config = Vault.config(this);
-        LinearLayout status = card(SharingService.running ? "● Sharing is ON" : "Sharing is paused");
+        JSONObject config = Vault.config(this); LinearLayout status = card(SharingService.running ? "● Sharing is ON" : "Sharing is paused");
         note(status, config.optString("name", "My phone") + " · Last sync: " + when(Wire.prefs(this).getLong("last_sync", 0)));
         String error = Wire.prefs(this).getString("sync_error", ""); if (!error.isEmpty()) note(status, error);
         Intent battery = registerReceiver(null, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
@@ -170,7 +159,7 @@ public class MainActivity extends Activity {
             int percent = scale > 0 ? Math.round(100f * battery.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) / scale) : 0;
             int state = battery.getIntExtra(BatteryManager.EXTRA_STATUS, 1);
             String charging = state == 2 ? "Charging" : state == 5 ? "Full" : battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0 ? "Plugged in, not charging" : "Not charging";
-            TextView level = text(percent + "%  ·  " + charging, 25, Color.rgb(18, 125, 71)); status.addView(level);
+            status.addView(text(percent + "%  ·  " + charging, 25, Color.rgb(18, 125, 71)));
         }
         note(status, "These are local phone readings. Only enabled categories are shared.");
         toggle("Caller details", "call", "New completed and missed calls; Android call-log permission required.");
@@ -184,6 +173,8 @@ public class MainActivity extends Activity {
                     .setMessage("Stop collection and discard unsent events. An upload already in progress may finish. Previously received data is not deleted.")
                     .setPositiveButton("Stop", (dialog, which) -> {
                         Wire.prefs(this).edit().putBoolean("active", false).apply(); stopService(new Intent(this, SharingService.class));
+                        if (locationCancellation != null) locationCancellation.cancel();
+                        locationFinished.set(true); locationCancellation = null; locatingRequest = null;
                         async(() -> Vault.put(this, "outbox", "[]"), this::render, true);
                     }).setNegativeButton("Cancel", null).show();
             else startSharing();
@@ -210,7 +201,13 @@ public class MainActivity extends Activity {
         var edit = Wire.prefs(this).edit().putBoolean(key, enabled).remove("battery_snapshot");
         if (enabled && (key.equals("call") || key.equals("sms"))) edit.putLong(key + "_since", System.currentTimeMillis()).putLong(key + "_cursor", 0);
         edit.apply();
-        if (!enabled) async(() -> Vault.dropKind(this, key.equals("charging") ? "battery" : key), this::render, true);
+        if (!enabled) {
+            if (key.equals("location")) {
+                if (locationCancellation != null) locationCancellation.cancel();
+                locationFinished.set(true); locatingRequest = null; locationCancellation = null;
+            }
+            async(() -> Vault.dropKind(this, key.equals("charging") ? "battery" : key), this::render, true);
+        }
     }
     private void startSharing() {
         boolean selected = false;
@@ -223,7 +220,7 @@ public class MainActivity extends Activity {
             message("Notifications are required", "Enable Kavach notifications in Android Settings. Sharing will not run invisibly."); return;
         }
         new AlertDialog.Builder(this).setTitle("Start sharing selected data?")
-                .setMessage("All receivers you paired can read enabled data. A persistent notification remains visible. Location still requires approval each time.")
+                .setMessage("All receivers you paired can read enabled data. A persistent notification remains visible. Location still requires approval each time. Calls and SMS from paused periods are not imported.")
                 .setPositiveButton("Start sharing", (dialog, which) -> {
                     Wire.prefs(this).edit().putBoolean("active", true).putString("sync_error", "").apply();
                     try { startForegroundService(new Intent(this, SharingService.class)); handler.postDelayed(this::render, 400); }
@@ -236,8 +233,10 @@ public class MainActivity extends Activity {
         boolean allowed = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
         String pending = pendingPermission; pendingPermission = "";
         if (pending.equals("location")) {
-            if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) acquireLocation();
-            else finishLocation(null, "denied");
+            if (!locationFinished.get()) {
+                if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) acquireLocation();
+                else finishLocation(null, "denied");
+            }
         } else if (pending.equals("start")) { if (allowed) startSharing(); }
         else if (!pending.isEmpty()) {
             setCategory(pending, allowed);
@@ -263,7 +262,7 @@ public class MainActivity extends Activity {
         JSONArray events = new JSONArray(Vault.get(this, "events", "[]"));
         int calls = 0, sms = 0; JSONObject battery = new JSONObject(), location = null; long batteryAt = 0;
         for (int i = 0; i < events.length(); i++) {
-            JSONObject event = events.getJSONObject(i); JSONObject body = event.optJSONObject("body"); if (body == null) continue;
+            JSONObject event = events.getJSONObject(i), body = event.optJSONObject("body"); if (body == null) continue;
             switch (event.optString("kind")) {
                 case "call" -> calls++;
                 case "sms" -> sms++;
@@ -276,8 +275,7 @@ public class MainActivity extends Activity {
         energy.addView(text((battery.has("percent") ? battery.optInt("percent") + "%" : "—") + "  ·  " + battery.optString("charging", "Not shared"), 26, Color.rgb(18, 125, 71)));
         note(energy, "Last battery event: " + when(batteryAt) + " · " + battery.optString("power_source", ""));
         note(card("Received activity"), calls + " calls    ·    " + sms + " SMS\nCounts reflect locally retained records, not today's totals.");
-        LinearLayout gps = card("Location · on request");
-        note(gps, "The sender must approve. Requests expire after three minutes.");
+        LinearLayout gps = card("Location · on request"); note(gps, "The sender must approve. Requests expire after three minutes.");
         button(gps, "Request location", () -> async(() -> Wire.api(this, "POST", "/v1/location-requests", new JSONObject()),
                 () -> { message("Request sent", "Waiting for approval on the sender phone. No location is collected automatically."); refreshReceiver(); }, true));
         JSONArray requests = new JSONArray(Vault.get(this, "remote_requests", "[]"));
@@ -297,17 +295,15 @@ public class MainActivity extends Activity {
     }
     private void activityPage() throws Exception {
         LinearLayout filters = card("Activity");
-        for (String value : new String[]{"all", "call", "sms", "battery", "location"}) {
-            Button item = button(filters, (filter.equals(value) ? "✓ " : "") + value, () -> { filter = value; render(); }); item.setMinHeight(dp(40));
-        }
+        for (String value : new String[]{"all", "call", "sms", "battery", "location"})
+            button(filters, (filter.equals(value) ? "✓ " : "") + value, () -> { filter = value; render(); }).setMinHeight(dp(40));
         JSONArray events = new JSONArray(Vault.get(this, BuildConfig.IS_SENDER ? "sent" : "events", "[]"));
         if (BuildConfig.IS_SENDER) note(filters, "Last successful sync: " + when(Wire.prefs(this).getLong("last_sync", 0)) + ". Unsent events stay encrypted on this phone.");
         if (events.length() == 0) note(card("No activity yet"), "Events appear here after a successful transfer.");
         int shown = 0;
         for (int i = events.length() - 1; i >= 0 && shown < 50; i--) {
             JSONObject event = events.getJSONObject(i); if (!filter.equals("all") && !filter.equals(event.optString("kind"))) continue;
-            shown++;
-            LinearLayout row = card(event.optString("kind").toUpperCase() + " · " + when(event.optLong("time")));
+            shown++; LinearLayout row = card(event.optString("kind").toUpperCase(java.util.Locale.ROOT) + " · " + when(event.optLong("time")));
             JSONObject body = event.optJSONObject("body"); if (body != null) note(row, describe(body));
         }
     }
@@ -363,7 +359,10 @@ public class MainActivity extends Activity {
         daily.setOnCheckedChangeListener((view, checked) -> { Wire.prefs(this).edit().putBoolean("daily_updates", checked).apply(); UpdateJob.schedule(this); });
         note(box, "Private GitHub releases require a fine-grained token with read-only Contents access to this repository. Never enter the relay administrator token here.");
         EditText token = new EditText(this); token.setHint("GitHub token (stored encrypted)"); token.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD); box.addView(token);
-        button(box, "Save GitHub token", () -> async(() -> Vault.put(this, "github_token", token.getText().toString().trim()), () -> message("Saved", "The token is encrypted in Android Keystore-backed storage."), true));
+        button(box, "Save GitHub token", () -> {
+            String value = token.getText().toString().trim();
+            async(() -> Vault.put(this, "github_token", value), () -> { token.setText(""); message("Saved", "The token is encrypted in Android Keystore-backed storage."); }, true);
+        });
         button(box, "Check GitHub updates", () -> async(() -> Wire.checkUpdate(this), () -> {
             render(); if (Wire.prefs(this).getString("update_version", "").isEmpty()) message("Up to date", "No newer release is available on the selected channel.");
         }, true));
@@ -375,56 +374,72 @@ public class MainActivity extends Activity {
     }
     private void reviewLocation() {
         try {
-            JSONArray pending = new JSONArray(Vault.get(this, "requests", "[]"));
-            if (pending.length() == 0) return;
+            if (!BuildConfig.IS_SENDER || !SharingService.running || !Wire.prefs(this).getBoolean("location", false)) return;
+            JSONArray pending = new JSONArray(Vault.get(this, "requests", "[]")); if (pending.length() == 0) return;
             JSONObject request = pending.getJSONObject(0);
             new AlertDialog.Builder(this).setTitle("Share one location with " + request.optString("name") + "?")
                     .setMessage("Your current location and accuracy will be shared once with paired receivers. This does not enable tracking.")
                     .setPositiveButton("Approve once", (d, w) -> {
-                        if (!locationFinished.get()) return;
-                        locatingRequest = request; locationFinished.set(false);
+                        if (!locationFinished.compareAndSet(true, false)) return;
+                        locatingRequest = request;
                         async(() -> {
-                            JSONArray current = Wire.api(this, "GET", "/v1/commands", null).getJSONArray("requests");
-                            boolean found = false; for (int i = 0; i < current.length(); i++) if (current.getJSONObject(i).getString("id").equals(request.getString("id"))) found = true;
-                            if (!found) { locationFinished.set(true); throw new IllegalStateException("Request expired or was cancelled"); }
+                            try {
+                                JSONArray current = Wire.api(this, "GET", "/v1/commands", null).getJSONArray("requests");
+                                boolean found = false; for (int i = 0; i < current.length(); i++) if (current.getJSONObject(i).getString("id").equals(request.getString("id"))) found = true;
+                                if (!found) throw new IllegalStateException("Request expired or was cancelled");
+                            } catch (Exception error) { locationFinished.set(true); throw error; }
                         }, () -> {
+                            if (locationFinished.get() || locatingRequest != request) return;
                             if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
                                 pendingPermission = "location"; requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 10);
                             } else acquireLocation();
                         }, true);
-                    }).setNegativeButton("Decline", (d, w) -> { if (locationFinished.get()) { locatingRequest = request; locationFinished.set(false); finishLocation(null, "denied"); } })
-                    .setNeutralButton("Later", null).show();
+                    }).setNegativeButton("Decline", (d, w) -> {
+                        if (locationFinished.compareAndSet(true, false)) { locatingRequest = request; finishLocation(null, "denied"); }
+                    }).setNeutralButton("Later", null).show();
         } catch (Exception error) { message("Request unavailable", error.getMessage()); }
     }
     private void acquireLocation() {
-        if (!visible || !SharingService.running || !Wire.prefs(this).getBoolean("location", false)) { finishLocation(null, "cancelled"); return; }
+        if (locationFinished.get()) return;
+        if (!visible || !BuildConfig.IS_SENDER || !SharingService.running || !Wire.prefs(this).getBoolean("location", false)) { finishLocation(null, "cancelled"); return; }
+        if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED
+                && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            finishLocation(null, "denied"); return;
+        }
         LocationManager manager = getSystemService(LocationManager.class);
         boolean fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
         String provider = fine && manager.isProviderEnabled(LocationManager.GPS_PROVIDER) ? LocationManager.GPS_PROVIDER : LocationManager.NETWORK_PROVIDER;
         if (!manager.isProviderEnabled(provider)) { finishLocation(null, "unavailable"); message("Location unavailable", "Enable Location in Android Settings, then request again."); return; }
-        locationCancellation = new CancellationSignal();
+        CancellationSignal current = new CancellationSignal(); locationCancellation = current;
         Toast.makeText(this, "Obtaining one location. Keep this screen open.", Toast.LENGTH_LONG).show();
         try {
-            manager.getCurrentLocation(provider, locationCancellation, getMainExecutor(), location -> {
+            manager.getCurrentLocation(provider, current, getMainExecutor(), location -> {
+                if (locationCancellation != current) return;
                 if (!visible || location == null || SystemClock.elapsedRealtimeNanos() - location.getElapsedRealtimeNanos() > 30_000_000_000L)
                     finishLocation(null, "unavailable");
                 else finishLocation(location, "shared");
             });
-            handler.postDelayed(() -> { if (!locationFinished.get()) { if (locationCancellation != null) locationCancellation.cancel(); finishLocation(null, "unavailable"); } }, 45000);
+            handler.postDelayed(() -> {
+                if (locationCancellation == current && !locationFinished.get()) { current.cancel(); finishLocation(null, "unavailable"); }
+            }, 45000);
         } catch (SecurityException error) { finishLocation(null, "denied"); }
     }
     private void finishLocation(Location location, String status) {
         if (!locationFinished.compareAndSet(false, true) || locatingRequest == null) return;
-        locationCancellation = null;
-        JSONObject request = locatingRequest; locatingRequest = null;
+        locationCancellation = null; JSONObject request = locatingRequest; locatingRequest = null;
         async(() -> {
-            if (request.getDouble("expires_at") * 1000 <= System.currentTimeMillis()) throw new IllegalStateException("Location request expired; request again");
-            JSONObject body = new JSONObject().put("request_id", request.getString("id")).put("status", status);
+            JSONObject body = new JSONObject().put("status", status);
             if (location != null) body.put("latitude", location.getLatitude()).put("longitude", location.getLongitude())
                     .put("accuracy", location.getAccuracy()).put("captured_at", location.getTime()).put("provider", location.getProvider());
-            Vault.enqueue(this, "location", body, UUID.randomUUID().toString()); Wire.flush(this);
-            Wire.api(this, "POST", "/v1/commands/" + request.getString("id") + "/ack", new JSONObject());
+            Wire.respondLocation(this, request, body);
+            boolean sent = false;
+            JSONArray history = new JSONArray(Vault.get(this, "sent", "[]"));
+            for (int i = 0; i < history.length(); i++) {
+                JSONObject previous = history.getJSONObject(i).optJSONObject("body");
+                if (previous != null && request.getString("id").equals(previous.optString("request_id"))) sent = true;
+            }
+            if (!sent) throw new IllegalStateException("Request expired or was cancelled. No location was shared.");
             Vault.put(this, "requests", Wire.api(this, "GET", "/v1/commands", null).getJSONArray("requests").toString());
-        }, () -> { render(); message("Location response sent", status.equals("shared") ? "One location was shared. No tracking remains active." : "Response: " + status); }, true);
+        }, () -> { render(); if (visible) message("Location response sent", status.equals("shared") ? "One location was shared. No tracking remains active." : "Response: " + status); }, true);
     }
 }

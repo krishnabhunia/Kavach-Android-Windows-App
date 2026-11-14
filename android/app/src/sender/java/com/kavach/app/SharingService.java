@@ -40,6 +40,10 @@ public class SharingService extends Service {
         Notification notification = notification("Sharing selected data. Tap to review or stop.");
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(1, notification);
+        // A newly owner-started session must never collect activity from a paused period.
+        long now = System.currentTimeMillis();
+        Wire.prefs(this).edit().putLong("call_since", now).putLong("sms_since", now)
+                .putLong("call_cursor", 0).putLong("sms_cursor", 0).remove("battery_snapshot").apply();
         running = true;
         worker.scheduleWithFixedDelay(this::cycle, 0, 30, TimeUnit.SECONDS);
     }
@@ -53,22 +57,33 @@ public class SharingService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && "STOP".equals(intent.getAction())) {
             Wire.prefs(this).edit().putBoolean("active", false).apply();
+            try { Vault.put(this, "outbox", "[]"); }
+            catch (Exception error) { Wire.prefs(this).edit().putString("sync_error", "Sharing stopped; unsent cache could not be cleared").apply(); }
             stopSelf();
         }
         return START_NOT_STICKY;
     }
+    private boolean active() { return Wire.prefs(this).getBoolean("active", false); }
+    private boolean notificationsAllowed() {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        NotificationChannel channel = manager.getNotificationChannel("sharing");
+        return manager.areNotificationsEnabled() && channel != null
+                && channel.getImportance() != NotificationManager.IMPORTANCE_NONE
+                && (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED);
+    }
     private void cycle() {
-        if (!Wire.prefs(this).getBoolean("active", false)) { stopSelf(); return; }
+        if (!active()) { stopSelf(); return; }
         if (System.currentTimeMillis() < retryAfter) return;
         try {
-            if (!getSystemService(NotificationManager.class).areNotificationsEnabled()) {
-                Wire.prefs(this).edit().putString("sync_error", "Sharing stopped because notifications were disabled").putBoolean("active", false).apply();
+            if (!notificationsAllowed()) {
+                Wire.prefs(this).edit().putString("sync_error", "Sharing stopped because its notifications were disabled").putBoolean("active", false).apply();
                 stopSelf(); return;
             }
             captureBattery();
             captureProvider("call", CallLog.Calls.CONTENT_URI, Manifest.permission.READ_CALL_LOG);
             captureProvider("sms", Uri.parse("content://sms"), Manifest.permission.READ_SMS);
             Wire.flush(this);
+            if (!active()) return;
             Wire.api(this, "POST", "/v1/heartbeat", new JSONObject());
             JSONArray requests = Wire.prefs(this).getBoolean("location", false)
                     ? Wire.api(this, "GET", "/v1/commands", null).getJSONArray("requests") : new JSONArray();
@@ -78,10 +93,11 @@ public class SharingService extends Service {
             else if (!requests.getJSONObject(0).getString("id").equals(notified)) {
                 JSONObject request = requests.getJSONObject(0); notified = request.getString("id");
                 PendingIntent open = PendingIntent.getActivity(this, 3, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-                manager.notify(2, new Notification.Builder(this, "requests").setSmallIcon(R.drawable.ic_shield)
-                        .setContentTitle("Location requested by " + request.getString("name"))
-                        .setContentText("Open Kavach to approve or decline. No location has been sent.")
-                        .setContentIntent(open).setAutoCancel(true).build());
+                if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+                    manager.notify(2, new Notification.Builder(this, "requests").setSmallIcon(R.drawable.ic_shield)
+                            .setContentTitle("Location requested by " + request.getString("name"))
+                            .setContentText("Open Kavach to approve or decline. No location has been sent.")
+                            .setContentIntent(open).setAutoCancel(true).build());
             }
             failures = 0;
             Wire.prefs(this).edit().putLong("last_sync", System.currentTimeMillis()).putString("sync_error", "").apply();
@@ -94,7 +110,7 @@ public class SharingService extends Service {
     private void captureBattery() throws Exception {
         boolean level = Wire.prefs(this).getBoolean("battery", false);
         boolean charging = Wire.prefs(this).getBoolean("charging", false);
-        if (!level && !charging) return;
+        if ((!level && !charging) || !active()) return;
         Intent state = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (state == null) return;
         JSONObject body = new JSONObject();
@@ -126,7 +142,7 @@ public class SharingService extends Service {
         }
     }
     private void captureProvider(String kind, Uri uri, String permission) throws Exception {
-        if (!Wire.prefs(this).getBoolean(kind, false)) return;
+        if (!active() || !Wire.prefs(this).getBoolean(kind, false)) return;
         if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
             Wire.prefs(this).edit().putBoolean(kind, false).apply();
             Vault.dropKind(this, kind); return;
@@ -141,7 +157,7 @@ public class SharingService extends Service {
                 new String[]{Long.toString(since), Long.toString(lastId)}, "_id ASC")) {
             if (cursor == null) return;
             int count = 0;
-            while (cursor.moveToNext() && count++ < 50 && Wire.prefs(this).getBoolean("active", false)) {
+            while (cursor.moveToNext() && count++ < 50 && active() && Wire.prefs(this).getBoolean(kind, false)) {
                 long id = cursor.getLong(0); long date = cursor.getLong(1);
                 JSONObject body = new JSONObject().put("number", cursor.isNull(2) ? "Unknown" : cursor.getString(2)).put("occurred_at", date);
                 if (kind.equals("call")) {
@@ -156,7 +172,7 @@ public class SharingService extends Service {
                     body.put("name", cursor.isNull(3) ? "" : cursor.getString(3)).put("direction", direction).put("duration_seconds", cursor.getLong(5));
                 } else {
                     String text = cursor.isNull(3) ? "" : cursor.getString(3);
-                    if (text.matches("(?is).*(otp|one.time|verification|security code|ओटीपी|पासवर्ड).*") )
+                    if (text.matches("(?is).*(otp|one.time|verification|security code|ओटीपी|पासवर्ड).*"))
                         text = text.replaceAll("(?<![0-9])[0-9]{4,8}(?![0-9])", "[code hidden]");
                     if (text.length() > 4000) text = text.substring(0, 4000) + " [truncated]";
                     body.put("text", text).put("direction", cursor.getInt(4) == 1 ? "Received" : "Sent");

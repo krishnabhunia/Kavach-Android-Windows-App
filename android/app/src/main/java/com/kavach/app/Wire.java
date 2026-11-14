@@ -62,6 +62,7 @@ public final class Wire {
         return new JSONObject(http(method, origin(config.getString("server")) + path, config.getString("token"), body));
     }
     public static void importSetup(Context context, String text) throws Exception {
+        if (Vault.config(context) != null) throw new IllegalStateException("Disconnect the existing device before importing another");
         JSONObject value = new JSONObject(text);
         String server = origin(value.getString("server"));
         Crypto.key(value.getString("key"));
@@ -73,9 +74,8 @@ public final class Wire {
             value = claimed.put("key", value.getString("key")).put("server", server);
         }
         String role = BuildConfig.IS_SENDER ? "sender" : "receiver";
-        if (!role.equals(value.getString("role")) || value.getString("token").length() < 32)
+        if (!role.equals(value.getString("role")) || value.getString("token").length() < 32 || value.getString("token").length() > 200)
             throw new IllegalArgumentException("Incorrect device role or credential");
-        if (Vault.config(context) != null) throw new IllegalStateException("Disconnect the existing device before importing another");
         Vault.put(context, "config", value.toString());
         prefs(context).edit().putBoolean("consent", true).apply();
     }
@@ -85,14 +85,62 @@ public final class Wire {
         return invite.put("server", config.getString("server")).put("device", config.getString("device"))
                 .put("key", config.getString("key")).put("name", name);
     }
-    public static void flush(Context context) throws Exception {
-        for (int count = 0; count < 25; count++) {
+    private static boolean active(Context context) {
+        return BuildConfig.IS_SENDER && prefs(context).getBoolean("active", false);
+    }
+    private static void rememberSent(Context context, JSONObject event, String id) throws Exception {
+        JSONArray old = new JSONArray(Vault.get(context, "sent", "[]"));
+        JSONArray kept = new JSONArray();
+        for (int i = Math.max(0, old.length() - 199); i < old.length(); i++)
+            if (!old.getJSONObject(i).optString("id").equals(id)) kept.put(old.get(i));
+        kept.put(event.put("id", id)); Vault.put(context, "sent", kept.toString());
+    }
+    /** Call only under Wire's upload lock. A stopped session cannot begin another upload. */
+    private static void transmit(Context context, JSONObject envelope) throws Exception {
+        if (!active(context)) throw new IllegalStateException("Sharing is stopped");
+        JSONObject config = Vault.config(context);
+        String id = envelope.getString("id"), kind = envelope.getString("kind");
+        JSONObject event = new JSONObject(Crypto.open(config.getString("key"), config.getString("device"), id, envelope.getString("blob")));
+        JSONObject body = event.getJSONObject("body");
+        boolean allowed = kind.equals("battery")
+                ? (!body.has("percent") || prefs(context).getBoolean("battery", false))
+                  && (!body.has("charging") || prefs(context).getBoolean("charging", false))
+                : prefs(context).getBoolean(kind, false);
+        if (!allowed) { Vault.removeQueued(context, id); return; }
+        if (kind.equals("location")) {
+            if (body.optDouble("request_expires_at", 0) * 1000 <= System.currentTimeMillis()) {
+                Vault.removeQueued(context, id); return;
+            }
+            JSONArray pending = api(context, "GET", "/v1/commands", null).getJSONArray("requests");
+            boolean found = false;
+            for (int i = 0; i < pending.length(); i++)
+                if (pending.getJSONObject(i).getString("id").equals(body.getString("request_id"))) found = true;
+            if (!found) { Vault.removeQueued(context, id); return; }
+        }
+        if (!active(context)) throw new IllegalStateException("Sharing is stopped");
+        api(context, "POST", "/v1/events", new JSONObject().put("id", id).put("blob", envelope.getString("blob")));
+        if (kind.equals("location"))
+            api(context, "POST", "/v1/commands/" + body.getString("request_id") + "/ack", new JSONObject());
+        rememberSent(context, event, id);
+        Vault.removeQueued(context, id);
+    }
+    public static synchronized void flush(Context context) throws Exception {
+        for (int count = 0; count < 25 && active(context); count++) {
             JSONArray queue = new JSONArray(Vault.get(context, "outbox", "[]"));
             if (queue.length() == 0) return;
-            JSONObject first = queue.getJSONObject(0);
-            api(context, "POST", "/v1/events", new JSONObject().put("id", first.getString("id")).put("blob", first.getString("blob")));
-            Vault.removeQueued(context, first.getString("id"));
+            transmit(context, queue.getJSONObject(0));
         }
+    }
+    /** Publish this approved response before acknowledging its request, even with a full backlog. */
+    public static synchronized void respondLocation(Context context, JSONObject request, JSONObject body) throws Exception {
+        if (!active(context) || !prefs(context).getBoolean("location", false)) throw new IllegalStateException("Location sharing is stopped");
+        if (request.getDouble("expires_at") * 1000 <= System.currentTimeMillis()) throw new IllegalStateException("Location request expired");
+        body.put("request_id", request.getString("id")).put("request_expires_at", request.getDouble("expires_at"));
+        String id = UUID.nameUUIDFromBytes(("location:" + request.getString("id")).getBytes(StandardCharsets.UTF_8)).toString();
+        Vault.enqueue(context, "location", body, id);
+        JSONArray queue = new JSONArray(Vault.get(context, "outbox", "[]"));
+        for (int i = 0; i < queue.length(); i++) if (queue.getJSONObject(i).getString("id").equals(id)) { transmit(context, queue.getJSONObject(i)); return; }
+        throw new IllegalStateException("Location response was not queued");
     }
     public static void refresh(Context context) throws Exception {
         JSONObject config = Vault.config(context);
@@ -100,6 +148,8 @@ public final class Wire {
         for (int page = 0; page < 5; page++) {
             long after = prefs(context).getLong("cursor", 0);
             JSONObject response = api(context, "GET", "/v1/state?after=" + after, null);
+            JSONObject current = Vault.config(context);
+            if (current == null || !current.getString("token").equals(config.getString("token"))) return;
             JSONArray local = new JSONArray(Vault.get(context, "events", "[]"));
             JSONArray incoming = response.getJSONArray("events");
             for (int i = 0; i < incoming.length(); i++) {
@@ -146,7 +196,7 @@ public final class Wire {
         for (int i = 0; i < releases.length(); i++) {
             JSONObject release = releases.getJSONObject(i);
             String version = release.optString("tag_name").replaceFirst("^v", "");
-            if (release.optBoolean("draft") || (!beta && release.optBoolean("prerelease"))
+            if (release.optBoolean("draft") || (!beta && (release.optBoolean("prerelease") || version.contains("-beta.")))
                     || !version.matches("\\d+\\.\\d+\\.\\d+(-beta\\.\\d+(\\.\\d+)?)?")) continue;
             if (compareVersions(version, best) > 0) {
                 best = version;
