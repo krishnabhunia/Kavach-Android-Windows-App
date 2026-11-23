@@ -36,3 +36,7 @@ Production operators must add suitable ingress abuse protection, backups, availa
 - https://docs.github.com/en/rest/releases/assets
 
 These references explain platform constraints; they do not certify this application's security or store eligibility.
+
+## Historical Firebase implementation notes
+
+The archived Firebase rules, data model and earlier security assumptions are a **separate design**. See [FIREBASE_SECURITY_LEGACY.md](FIREBASE_SECURITY_LEGACY.md); they do not apply to the current HTTPS relay or its clients.

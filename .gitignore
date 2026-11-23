@@ -1,19 +1,50 @@
+# Python, tests and IDE
 __pycache__/
 *.py[cod]
 .venv/
 .pytest_cache/
 .ruff_cache/
+*.spec
+*.iml
 .idea/
+*.swp
+
+# Android and Gradle
 .gradle/
 **/build/
-android/local.properties
-*.jks
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+local.properties
+*.apk
+*.aab
 *.keystore
+*.jks
 *.p12
-.env
-state/
+google-services.json
+# The pre-existing tracked placeholder stays tracked; never replace it with real credentials.
+
+# Node, Electron and distribution
+node_modules/
 dist/
-*.spec
-*.log
+out/
+npm-debug.log*
+yarn-error.log*
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+state/
 sender-setup.json
 receiver-invite.json
+serviceAccountKey.json
+
+# Firebase and OS
+.firebase/
+firebase-debug.log
+*-debug.log
+*.log
+.DS_Store
+Thumbs.db

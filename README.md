@@ -42,3 +42,9 @@ GPS is a one-time, locally approved request, not hidden or continuous tracking. 
 Production Android releases require a persistent signing key configured in GitHub Secrets. Unsigned/unconfigured production releases fail closed. PR builds without these secrets use isolated `.preview` package IDs with disposable debug signatures; they are not production upgrades.
 
 See [architecture](docs/ARCHITECTURE.md), [security](docs/SECURITY.md), and [repository standards](docs/REQUIREMENTS.md).
+
+## Preserved historical Firebase scaffold (not part of this release)
+
+The earlier `main` branch introduced a separate Kotlin/Firebase/Electron design, which remains in `android/sender/`, `android/receiver/`, `windows/receiver/`, `firebase/`, `docs/DESIGN.md`, and `docs/DATA_MODEL.md` for reference. **It is not connected to this PR's Java Android/Python Windows/HTTPS relay implementation.** Do not deploy the Firebase rules expecting these APKs/EXE to use Firebase.
+
+The **active**, tested-source build uses `android/app/`, `windows/app.py`, `server/app.py`, and the one `.github/workflows/build-release.yml` pipeline. Read [merge notes](docs/MERGE_NOTES.md) and [archived Firebase security notes](docs/FIREBASE_SECURITY_LEGACY.md) for the distinction. The old `android/sender/app/google-services.json` is a dummy placeholder only; never replace that tracked file with a real credential.

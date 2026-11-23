@@ -1,0 +1,72 @@
+rules_version = '2';
+
+// Kavach Firestore security rules (v1).
+//
+// Model:
+//   devices/{childId} is one paired child device. The doc records:
+//     ownerUid  - the parent account that owns/reads this device
+//     deviceUid - the child device's own auth uid (writes telemetry)
+//
+//   Only the owning parent can read a device and its telemetry.
+//   Only the child device can write telemetry.
+//   The parent issues locate commands; the child marks them done.
+//
+// These rules are intentionally conservative: deny by default, every
+// path guarded by auth and by the device's ownerUid / deviceUid.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function deviceData(childId) {
+      return get(/databases/$(database)/documents/devices/$(childId)).data;
+    }
+
+    function isOwner(childId) {
+      return isSignedIn() && request.auth.uid == deviceData(childId).ownerUid;
+    }
+
+    function isDevice(childId) {
+      return isSignedIn() && request.auth.uid == deviceData(childId).deviceUid;
+    }
+
+    // --- Device record ---
+    match /devices/{childId} {
+      allow read: if isSignedIn() && request.auth.uid == resource.data.ownerUid;
+
+      // The child device creates its own record, binding deviceUid to itself.
+      allow create: if isSignedIn()
+                    && request.auth.uid == request.resource.data.deviceUid;
+
+      // Either side may update mutable fields (status, battery, fcmToken),
+      // but the paired identities must never change — otherwise a child could
+      // claim ownership (and read all telemetry) or a parent could seize the
+      // device's write role.
+      allow update: if isSignedIn()
+                    && (request.auth.uid == resource.data.deviceUid
+                        || request.auth.uid == resource.data.ownerUid)
+                    && request.resource.data.ownerUid == resource.data.ownerUid
+                    && request.resource.data.deviceUid == resource.data.deviceUid;
+
+      allow delete: if false;
+
+      // --- Telemetry: sms, calls, locations (NOT commands) ---
+      match /{coll}/{docId} {
+        allow read: if isOwner(childId);
+        allow create, update: if coll != 'commands' && isDevice(childId);
+        allow delete: if false;
+      }
+
+      // --- Commands: parent requests a locate, child fulfils it ---
+      match /commands/{cmdId} {
+        allow read: if isOwner(childId) || isDevice(childId);
+        allow create: if isOwner(childId);
+        allow update: if isDevice(childId);
+        allow delete: if false;
+      }
+    }
+  }
+}
