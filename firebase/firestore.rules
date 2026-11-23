@@ -86,7 +86,10 @@ service cloud.firestore {
     // The child reads it once during pairing to learn the parent's ownerUid.
     // Knowing the code is the shared secret; only the owning parent may write it.
     match /pairingCodes/{code} {
-      allow read: if isSignedIn();
+      // Single-code lookup only: a client must know the exact code (doc id).
+      // `get` is allowed; `list` is NOT, so the collection cannot be enumerated
+      // to harvest codes / ownerUids.
+      allow get: if isSignedIn();
       allow create: if isSignedIn()
                     && request.auth.uid == request.resource.data.ownerUid;
       allow update, delete: if isSignedIn()

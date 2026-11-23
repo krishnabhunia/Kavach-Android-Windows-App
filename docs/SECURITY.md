@@ -34,7 +34,7 @@ See [`../firebase/firestore.rules`](../firebase/firestore.rules). Summary:
 - Deny by default.
 - `devices/{childId}` readable by `ownerUid` and by the device itself (`deviceUid`), so the child can read its own paired status.
 - `deviceUid` is immutable. `ownerUid` may be set once, by the device, during pairing (first-time bind); immutable thereafter — neither side can rewrite the identities later.
-- `pairingCodes/{code}` readable by any signed-in user (the code is the shared secret); writable only by the owning parent. The child reads it once to learn `ownerUid`.
+- `pairingCodes/{code}` — a signed-in user may `get` a code by its exact id (the code is the shared secret); listing/enumeration is denied. Writable only by the owning parent. The child reads it once to learn `ownerUid`.
 - Telemetry (`sms`, `calls`, `locations`) writable only by `deviceUid`, readable only by `ownerUid`.
 - `commands` creatable by the parent, updatable by the child.
 - No client deletes.
