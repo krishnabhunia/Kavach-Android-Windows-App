@@ -1,6 +1,7 @@
 package com.kavach.app;
 
 import android.Manifest;
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.NotificationManager;
@@ -399,6 +400,10 @@ public class MainActivity extends Activity {
                     }).setNeutralButton("Later", null).show();
         } catch (Exception error) { message("Request unavailable", error.getMessage()); }
     }
+    // The receiver flavor intentionally declares no location permissions. This code is
+    // sender-only and checks the currently granted coarse/fine permission at runtime;
+    // lint cannot infer that BuildConfig.IS_SENDER is false for the receiver variant.
+    @SuppressLint("MissingPermission")
     private void acquireLocation() {
         if (locationFinished.get()) return;
         if (!visible || !BuildConfig.IS_SENDER || !SharingService.running || !Wire.prefs(this).getBoolean("location", false)) { finishLocation(null, "cancelled"); return; }
