@@ -46,7 +46,13 @@ class FirebaseRepo {
         )
     }
 
-    fun writeLocation(uid: String, lat: Double, lng: Double, accuracy: Float) {
+    fun writeLocation(
+        uid: String,
+        lat: Double,
+        lng: Double,
+        accuracy: Float,
+        onComplete: (Boolean) -> Unit = {}
+    ) {
         val point = mapOf(
             "lat" to lat,
             "lng" to lng,
@@ -54,6 +60,8 @@ class FirebaseRepo {
             "ts" to FieldValue.serverTimestamp()
         )
         deviceRef(uid).collection("locations").add(point)
+            .addOnSuccessListener { onComplete(true) }
+            .addOnFailureListener { onComplete(false) }
     }
 
     fun markCommandDone(uid: String, commandId: String) {
