@@ -12,6 +12,9 @@ captures/
 *.keystore
 *.jks
 google-services.json
+# Non-secret placeholder client config, committed so CI can build the app.
+# Replace with the real file (kept out of git) once the Firebase project exists.
+!android/sender/app/google-services.json
 
 # === Node / Electron ===
 node_modules/
