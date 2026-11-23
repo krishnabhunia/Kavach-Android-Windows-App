@@ -1,0 +1,37 @@
+# === Android / Gradle ===
+*.iml
+.gradle/
+local.properties
+.idea/
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.keystore
+*.jks
+google-services.json
+# Non-secret placeholder client config, committed so CI can build the app.
+# Replace with the real file (kept out of git) once the Firebase project exists.
+!android/sender/app/google-services.json
+
+# === Node / Electron ===
+node_modules/
+dist/
+out/
+npm-debug.log*
+yarn-error.log*
+.env
+.env.*
+
+# === Firebase ===
+.firebase/
+firebase-debug.log
+*-debug.log
+serviceAccountKey.json
+
+# === OS / editor ===
+.DS_Store
+Thumbs.db
+*.swp
