@@ -39,4 +39,4 @@ These references explain platform constraints; they do not certify this applicat
 
 ## Historical Firebase implementation notes
 
-The archived Firebase rules, data model and earlier security assumptions are a **separate design**. See [FIREBASE_SECURITY_LEGACY.md](FIREBASE_SECURITY_LEGACY.md); they do not apply to the current HTTPS relay or its clients.
+The archived Firebase rules, data model and earlier security assumptions are a **separate design**. See [FIREBASE_SECURITY_LEGACY.md](FIREBASE_SECURITY_LEGACY.md), including the pairing and device-access fixes preserved from main. They do not apply to the current HTTPS relay or its clients.

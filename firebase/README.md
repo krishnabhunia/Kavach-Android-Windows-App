@@ -42,6 +42,8 @@ See [`../docs/FIREBASE_SECURITY_LEGACY.md`](../docs/FIREBASE_SECURITY_LEGACY.md)
 
 - Every read and write requires authentication.
 - A device record (`devices/{childId}`) stores `ownerUid` (parent) and `deviceUid` (child phone).
-- Only the owning parent reads a device and its telemetry.
+- The owning parent and the child device can read the device record; only the owning parent reads its telemetry.
+- The device can bind `ownerUid` once during pairing; paired identities are immutable thereafter.
+- A signed-in user can look up a pairing code by exact id; listing codes is denied, and only the owning parent can write them.
 - Only the child device writes telemetry.
 - The parent creates locate commands; the child updates them to `done`.

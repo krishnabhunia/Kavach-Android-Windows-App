@@ -22,7 +22,7 @@ principals:
 | Principal | uid stored as | Can |
 |-----------|---------------|-----|
 | Parent account | `devices/{childId}.ownerUid` | Read the device + telemetry; create locate commands |
-| Child device | `devices/{childId}.deviceUid` | Write telemetry; update commands to done |
+| Child device | `devices/{childId}.deviceUid` | Read its own device record; bind parent once during pairing; write telemetry; update commands to done |
 
 ## Pairing
 
@@ -38,10 +38,12 @@ data and only the child device writes it.
 See [`../firebase/firestore.rules`](../firebase/firestore.rules). Summary:
 
 - Deny by default.
-- `devices/{childId}` readable only by `ownerUid`.
+- `devices/{childId}` readable by `ownerUid` and by the device itself (`deviceUid`), so the child can read its own paired status.
+- `deviceUid` is immutable. `ownerUid` may be set once, by the device, during first-time pairing; immutable thereafter.
+- `pairingCodes/{code}` allows a signed-in user to `get` a code by its exact id. Listing/enumeration is denied; only the owning parent may write the code.
 - Telemetry (`sms`, `calls`, `locations`) writable only by `deviceUid`, readable only by `ownerUid`.
 - `commands` creatable by the parent, updatable by the child.
-- No client deletes.
+- No client deletes of device records, telemetry or commands; the owning parent may delete pairing codes.
 
 ## Data handling notes
 
@@ -55,3 +57,7 @@ See [`../firebase/firestore.rules`](../firebase/firestore.rules). Summary:
 - Rules unit tests (`@firebase/rules-unit-testing`).
 - App Check to limit backend access to genuine app builds.
 - Retention / TTL policy for old telemetry.
+
+## Location command completion
+
+The preserved Kotlin sender leaves a locate command pending when no location fix is available or the Firestore write fails. It marks the command done only after the location write succeeds. These main-branch fixes remain reference-only and do not change the current HTTPS clients.

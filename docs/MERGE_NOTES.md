@@ -16,3 +16,14 @@
 ## Verification and ownership
 
 Run the single workflow and review the merge commit before merging this PR. A green CI result validates automated checks and builds only. The owner must still set up the HTTPS relay, persistent Android signing, and real Android/Windows device acceptance tests as described in [SETUP.md](SETUP.md) and [TESTING.md](TESTING.md). Leave the PR draft and do not auto-merge.
+
+## Follow-up merge — 10 December 2026
+
+The base advanced to `97d8c1549ae37b7a64491b8590921dc33fb11d14` after PR #7 fixed the legacy Firebase pairing rules and location-command completion. This follow-up merges that actual `main` tip into the existing `cgpt-kavach-sender-receivers` branch.
+
+- Resolve the only textual conflict, `docs/SECURITY.md`, by retaining the active HTTPS security model and linking the updated historical Firebase notes.
+- Preserve `firebase/firestore.rules`, `FirebaseRepo.kt` and `KavachMessagingService.kt` exactly as on main: device self-read, first-time owner binding, exact-code pairing lookup without listing, and command completion only after a successful location write.
+- Update `docs/FIREBASE_SECURITY_LEGACY.md` with those base fixes. Do not mix Firebase identities or rules into the active encrypted relay implementation.
+- Keep the unified workflow and active Android/Windows release targets. No app version is hard-coded for this merge; CI calculates the next beta automatically.
+- Track the conflict-maintenance request in [Q1 / issue #8](https://github.com/krishnabhunia/Kavach-Android-Windows-App/issues/8) and `ROADMAP-GHPR.md`. Current-head test/build/review results belong in the PR; historical CI is not evidence for this follow-up.
+- Existing owner setup and physical-device acceptance requirements remain open. Keep the PR draft while they are incomplete; never merge or enable auto-merge.

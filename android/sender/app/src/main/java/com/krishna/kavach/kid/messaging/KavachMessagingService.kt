@@ -26,11 +26,15 @@ class KavachMessagingService : FirebaseMessagingService() {
         val commandId = message.data["cmdId"]
 
         LocationProvider(applicationContext).currentLocation { location ->
-            if (location != null) {
-                repo.writeLocation(uid, location.latitude, location.longitude, location.accuracy)
-            }
-            if (commandId != null) {
-                repo.markCommandDone(uid, commandId)
+            // No fix available — leave the command pending rather than reporting
+            // a false success; a later request can still fulfil it.
+            if (location == null) return@currentLocation
+
+            repo.writeLocation(uid, location.latitude, location.longitude, location.accuracy) { ok ->
+                // Only mark the command done once the location is actually persisted.
+                if (ok && commandId != null) {
+                    repo.markCommandDone(uid, commandId)
+                }
             }
         }
     }
