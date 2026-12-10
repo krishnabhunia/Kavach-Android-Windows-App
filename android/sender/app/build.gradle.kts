@@ -12,8 +12,8 @@ android {
         applicationId = "com.krishna.kavach.kid"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1001
-        versionName = "0.1.1"
+        versionCode = 2000
+        versionName = "0.2.0"
     }
 
     buildTypes {
