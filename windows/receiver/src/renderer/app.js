@@ -193,6 +193,8 @@ function wireUi() {
     clearError();
     const res = await window.kavach.saveConfig($('configInput').value);
     if (!res.ok) { showError(res.error); return; }
+    // First run: Firebase is not initialised yet, so start it straight away.
+    if (!state.auth) { initFirebase(res.config); return; }
     // Firebase can only be initialised once per page: reload into the new config.
     window.location.reload();
   });

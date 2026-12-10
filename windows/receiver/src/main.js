@@ -93,7 +93,11 @@ function createWindow() {
     if (url.startsWith('https://')) shell.openExternal(url);
     return { action: 'deny' };
   });
-  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  // Block navigation away from the app page, but allow the page to reload
+  // itself (used after the Firebase project is reset).
+  win.webContents.on('will-navigate', (e, url) => {
+    if (url !== win.webContents.getURL()) e.preventDefault();
+  });
 
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }

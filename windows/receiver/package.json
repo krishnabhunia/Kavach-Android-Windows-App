@@ -1,7 +1,7 @@
 {
   "name": "kavach-desktop",
   "productName": "Kavach Desktop",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Kavach parent app for Windows: live SMS, calls, battery and Locate now from the paired child phone.",
   "author": "Krishna Dipayan Bhunia",
   "license": "UNLICENSED",
