@@ -1,7 +1,7 @@
 # Kavach Family — Android Receiver (parent's phone)
 
 Shows the child's live feed, a map with on-demand location, and a "Locate now"
-button. Built in slices; **slice 1 (v0.1.0) is the SMS feed only**.
+button. Built in slices; **slice 1 (1.0.0) is the SMS feed only**.
 
 **Stack:** Kotlin · Firebase (Auth, Firestore)
 
@@ -11,9 +11,9 @@ button. Built in slices; **slice 1 (v0.1.0) is the SMS feed only**.
 
 | SrNo. | Slice | What it does | Status |
 |-------|-------|--------------|--------|
-| 1 | Sign-in | Email + password parent account (sign in / create account / sign out) | v0.1.0 |
-| 2 | Pairing | Generates a 6-character code at `pairingCodes/{code}`; retired once a child pairs | v0.1.0 |
-| 3 | SMS feed | Live list from `devices/{childId}/sms`, newest first, per selected child | v0.1.0 |
+| 1 | Sign-in | Email + password parent account (sign in / create account / sign out) | 1.0.0 |
+| 2 | Pairing | Generates a 6-character code at `pairingCodes/{code}`; retired once a child pairs | 1.0.0 |
+| 3 | SMS feed | Live list from `devices/{childId}/sms`, newest first, per selected child | 1.0.0 |
 | 4 | Calls + battery | Live call log and battery/charging | Later |
 | 5 | Map + Locate now | `commands` doc → returned fix on a map | Later |
 | 6 | FCM | Instant pushes | Later |
