@@ -36,3 +36,6 @@ serviceAccountKey.json
 .DS_Store
 Thumbs.db
 *.swp
+
+# Kavach Desktop: per-PC Firebase web config (never committed)
+firebase-config.json
