@@ -88,8 +88,12 @@ class FirebaseRepo {
             .addOnFailureListener { e -> Log.e(TAG, "Mark command done failed", e) }
     }
 
-    /** Append one SMS record. type is "in" (received) or "out" (sent). */
-    fun writeSms(uid: String, address: String?, body: String?, type: String) {
+    /**
+     * Append one SMS record. type is "in" (received) or "out" (sent).
+     * onDone fires once the write resolves, so a BroadcastReceiver can keep its
+     * process alive (goAsync) until the record is persisted.
+     */
+    fun writeSms(uid: String, address: String?, body: String?, type: String, onDone: (Boolean) -> Unit = {}) {
         deviceRef(uid).collection("sms").add(
             mapOf(
                 "address" to (address ?: ""),
@@ -97,11 +101,18 @@ class FirebaseRepo {
                 "type" to type,
                 "ts" to FieldValue.serverTimestamp()
             )
-        ).addOnFailureListener { e -> Log.e(TAG, "SMS write failed", e) }
+        ).addOnSuccessListener { onDone(true) }
+            .addOnFailureListener { e -> Log.e(TAG, "SMS write failed", e); onDone(false) }
     }
 
     /** Append one call-log record. type is "in" / "out" / "missed" / "other". */
-    fun writeCall(uid: String, number: String?, type: String, durationSeconds: Long) {
+    fun writeCall(
+        uid: String,
+        number: String?,
+        type: String,
+        durationSeconds: Long,
+        onDone: (Boolean) -> Unit = {}
+    ) {
         deviceRef(uid).collection("calls").add(
             mapOf(
                 "number" to (number ?: ""),
@@ -109,11 +120,12 @@ class FirebaseRepo {
                 "duration" to durationSeconds,
                 "ts" to FieldValue.serverTimestamp()
             )
-        ).addOnFailureListener { e -> Log.e(TAG, "Call write failed", e) }
+        ).addOnSuccessListener { onDone(true) }
+            .addOnFailureListener { e -> Log.e(TAG, "Call write failed", e); onDone(false) }
     }
 
     /** Update the battery snapshot stored on the device record (level 0-100, charging). */
-    fun updateBattery(uid: String, level: Int, charging: Boolean) {
+    fun updateBattery(uid: String, level: Int, charging: Boolean, onDone: (Boolean) -> Unit = {}) {
         deviceRef(uid).set(
             mapOf(
                 "battery" to mapOf(
@@ -123,7 +135,8 @@ class FirebaseRepo {
                 )
             ),
             SetOptions.merge()
-        ).addOnFailureListener { e -> Log.e(TAG, "Battery update failed", e) }
+        ).addOnSuccessListener { onDone(true) }
+            .addOnFailureListener { e -> Log.e(TAG, "Battery update failed", e); onDone(false) }
     }
 
     /**

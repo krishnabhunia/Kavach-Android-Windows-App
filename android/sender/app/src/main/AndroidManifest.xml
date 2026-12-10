@@ -54,12 +54,13 @@
             </intent-filter>
         </receiver>
 
+        <!-- Plug/unplug (ACTION_POWER_CONNECTED/DISCONNECTED) are implicit broadcasts
+             that Android 8+ won't deliver here; they're registered dynamically in
+             MainActivity. Only BOOT_COMPLETED is valid in the manifest. -->
         <receiver
             android:name=".capture.BatteryReceiver"
             android:exported="true">
             <intent-filter>
-                <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
-                <action android:name="android.intent.action.ACTION_POWER_DISCONNECTED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>

@@ -15,14 +15,17 @@ class SmsReceiver : BroadcastReceiver() {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
 
-        val repo = FirebaseRepo()
         val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
         // A multipart SMS arrives as several parts; join the bodies, keep one record.
         val address = messages.firstOrNull()?.displayOriginatingAddress
         val body = messages.joinToString("") { it.displayMessageBody ?: "" }
-        if (body.isNotEmpty()) {
-            repo.writeSms(uid, address, body, "in")
-            Log.i(TAG, "SMS captured")
+        if (body.isEmpty()) return
+
+        // Keep the process alive until Firestore persists the record.
+        val pending = goAsync()
+        FirebaseRepo().writeSms(uid, address, body, "in") { ok ->
+            Log.i(TAG, "SMS captured ok=$ok")
+            pending.finish()
         }
     }
 
