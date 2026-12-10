@@ -151,10 +151,37 @@ jobs:
         with:
           name: Kavach_${{ needs.build.outputs.version }}
           path: payload
-      - name: Create the single release ZIP
+          skip-decompress: true
+      - name: Verify and name the single release ZIP
         env:
           VERSION: ${{ needs.build.outputs.version }}
-        run: python -c 'import os,shutil; shutil.make_archive("Kavach_"+os.environ["VERSION"],"zip","payload")'
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python - <<'PY'
+          from pathlib import Path, PurePosixPath
+          import hashlib, json, os, shutil, zipfile
+          files = [p for p in Path("payload").rglob("*") if p.is_file()]
+          if len(files) != 1 or not zipfile.is_zipfile(files[0]):
+              raise RuntimeError("Expected exactly one raw artifact ZIP")
+          version = os.environ["VERSION"]
+          with zipfile.ZipFile(files[0]) as archive:
+              names = archive.namelist()
+              if len(names) != len(set(names)) or any(PurePosixPath(n).is_absolute() or ".." in PurePosixPath(n).parts or "\\" in n for n in names):
+                  raise RuntimeError("Unsafe or duplicate archive path")
+              manifest = json.loads(archive.read("release-manifest.json"))
+              if manifest["version"] != version or manifest["commit"] != os.environ["SOURCE_SHA"]:
+                  raise RuntimeError("Artifact source/version mismatch")
+              expected = {f"portable/Kavach_{version}.exe", f"windows-x64/Kavach_{version}.exe",
+                          f"Android/KavachSender_{version}.apk", f"Android/KavachReceiver_{version}.apk"}
+              if set(manifest["sha256"]) != expected:
+                  raise RuntimeError("Unexpected binary layout")
+              for name, digest in manifest["sha256"].items():
+                  if hashlib.sha256(archive.read(name)).hexdigest() != digest:
+                      raise RuntimeError("Binary hash mismatch: " + name)
+              if archive.testzip() is not None:
+                  raise RuntimeError("Corrupt artifact ZIP")
+          shutil.copyfile(files[0], "Kavach_" + version + ".zip")
+          PY
       - name: Publish beta from PR or stable from main
         env:
           GH_TOKEN: ${{ github.token }}
