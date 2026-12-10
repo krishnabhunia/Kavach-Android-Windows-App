@@ -141,14 +141,14 @@ public class MainActivity extends Activity {
                 : "On the sender, open Devices → Pair a receiver. Paste its one-use invitation below. Invitations expire after 10 minutes.");
         EditText setup = new EditText(this); setup.setHint(BuildConfig.IS_SENDER ? "Paste private sender setup JSON" : "Paste receiver invitation JSON");
         setup.setMinLines(4); setup.setMaxLines(8); setup.setTextSize(13); box.addView(setup);
-        CheckBox consent = new CheckBox(this); consent.setText("I own this device or have the device owner's explicit permission."); box.addView(consent);
+        CheckBox consent = new CheckBox(this); consent.setText(R.string.device_consent); box.addView(consent);
         button(box, "Connect securely", () -> {
             if (!consent.isChecked()) { message("Consent required", "Only connect devices with their owners' knowledge and permission."); return; }
             String value = setup.getText().toString();
             if (value.length() > 16000) { message("Invalid setup", "Configuration is too large."); return; }
             async(() -> Wire.importSetup(this, value), this::render, true);
         });
-        note(box, "v" + BuildConfig.VERSION_NAME + (BuildConfig.DEBUG ? " • disposable preview build" : ""));
+        note(box, getString(R.string.version_label, BuildConfig.VERSION_NAME) + (BuildConfig.DEBUG ? " • disposable preview build" : ""));
     }
     private void senderHome() throws Exception {
         JSONObject config = Vault.config(this); LinearLayout status = card(SharingService.running ? "● Sharing is ON" : "Sharing is paused");
@@ -354,9 +354,9 @@ public class MainActivity extends Activity {
     private void settingsPage() throws Exception {
         LinearLayout box = card("Kavach v" + BuildConfig.VERSION_NAME);
         note(box, BuildConfig.DEBUG ? "Preview package: disposable debug signature. Do not use it for sensitive production data." : "Installed application version");
-        Switch beta = new Switch(this); beta.setText("Include beta updates"); beta.setChecked(Wire.prefs(this).getBoolean("beta", false)); box.addView(beta);
+        Switch beta = new Switch(this); beta.setText(R.string.include_beta_updates); beta.setChecked(Wire.prefs(this).getBoolean("beta", false)); box.addView(beta);
         beta.setOnCheckedChangeListener((view, checked) -> { Wire.prefs(this).edit().putBoolean("beta", checked).apply(); async(() -> Wire.checkUpdate(this), this::render, true); });
-        Switch daily = new Switch(this); daily.setText("Check for updates daily"); daily.setChecked(Wire.prefs(this).getBoolean("daily_updates", true)); box.addView(daily);
+        Switch daily = new Switch(this); daily.setText(R.string.check_updates_daily); daily.setChecked(Wire.prefs(this).getBoolean("daily_updates", true)); box.addView(daily);
         daily.setOnCheckedChangeListener((view, checked) -> { Wire.prefs(this).edit().putBoolean("daily_updates", checked).apply(); UpdateJob.schedule(this); });
         note(box, "Private GitHub releases require a fine-grained token with read-only Contents access to this repository. Never enter the relay administrator token here.");
         EditText token = new EditText(this); token.setHint("GitHub token (stored encrypted)"); token.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD); box.addView(token);

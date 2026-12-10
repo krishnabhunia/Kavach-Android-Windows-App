@@ -1,30 +1,33 @@
-[tool.poetry]
+[project]
 name = "kavach"
 version = "1.0.0"
 description = "Consent-based Android to Android and Windows device sharing"
-authors = ["Kavach contributors"]
-package-mode = false
+authors = [{name = "Kavach contributors"}]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi==0.166.0",
+    "uvicorn==0.34.2",
+    "filelock==3.32.2",
+    "cryptography==50.0.2",
+    "requests==2.34.2",
+]
 
-[tool.poetry.dependencies]
-python = ">=3.12,<3.13"
-fastapi = "0.162.7"
-uvicorn = "0.34.2"
-filelock = "3.32.2"
-cryptography = "50.0.2"
-requests = "2.34.2"
+[tool.poetry]
+package-mode = false
 
 [tool.poetry.group.desktop.dependencies]
 PySide6 = "6.8.3"
-pyinstaller = "6.13.0"
+pyinstaller = "6.22.3"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "8.3.5"
-httpx = "0.28.1"
+httpx2 = "2.18.1"
 ruff = "0.11.13"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+filterwarnings = ["error"]
 
 [tool.ruff]
 target-version = "py312"

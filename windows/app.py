@@ -360,6 +360,10 @@ class Window(QMainWindow):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--smoke-test":
+        from pathlib import Path
+        from windows.smoke import run
+        return run(Path(sys.argv[2]))
     application = QApplication(sys.argv); application.setStyle("Fusion"); application.setFont(QFont("Segoe UI", 10)); application.setStyleSheet(STYLE)
     try:
         window = Window()

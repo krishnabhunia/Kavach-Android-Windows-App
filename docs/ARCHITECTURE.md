@@ -13,7 +13,7 @@ The sender is the authority for consent, categories, receiver invitations and re
 
 ## Apps
 
-The native Android module has separate `sender` and `receiver` flavors and package IDs. Sensitive call/SMS/location and foreground-service permissions exist only in the sender manifest. The receiver uses network access, notifications and scheduled update metadata checks only. Android minSdk 30, target/compile 35; Java 17, AGP 8.9.2, Gradle 8.11.1.
+The native Android module has separate `sender` and `receiver` flavors and package IDs. Sensitive call/SMS/location and foreground-service permissions exist only in the sender manifest. The receiver uses network access, notifications and scheduled update metadata checks only. Android minSdk 30, target/compile 37; Java 17, AGP 9.1.1, Gradle 9.3.1.
 
 The sender uses a visible owner-started foreground service. It checks enabled provider categories and battery state on a 30-second cycle, with exponential backoff to five minutes after failures. Only new call/SMS provider entries after opt-in are collected. Battery changes are coalesced; an unchanged state is refreshed at most every 15 minutes. The encrypted outbox holds at most 500 events; it reports overflow instead of silently evicting pending events. An upload is deleted from the outbox only after relay acknowledgement. Android receiver polling runs only while the UI is visible.
 

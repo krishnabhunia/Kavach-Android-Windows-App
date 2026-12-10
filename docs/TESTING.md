@@ -38,3 +38,9 @@ A passing build is not a physical-device test. No real Android phone, GPS fix, l
 | Windows fresh profile / actual EXE | Starts, pairs and operates outside the source checkout |
 
 Record device model, Android version, OEM power settings, Windows version and release version with results. Also test across Wi-Fi/mobile networks, dual SIM where relevant, device lock/unlock, Android rotation and long offline periods. Do not use OTPs or another person's messages as test fixtures.
+
+## Warning cleanup (KW1-r1)
+
+Python warnings are treated as errors. Android lint treats warnings as errors, including checked synchronous storage acknowledgements without disabling detectors. The Windows packaging wrapper retains the complete log and fails on unhandled warnings. CI runs the actual packaged EXE with `--smoke-test <report.json>` using offscreen Qt, a temporary encrypted profile and disabled network callbacks; it verifies all seven pages, battery rendering and a real DPAPI round trip. This does not verify live pairing, installation/upgrade or physical Android behavior.
+
+Dependency versions are committed in `poetry.lock` and checked before CI installation. Actions are pinned to verified supported release commits. Android uses API 37 / AGP 9.1.1 / Gradle 9.3.1 with Java 17; minSdk remains 30. The Firebase/Kotlin scaffold remains reference-only.

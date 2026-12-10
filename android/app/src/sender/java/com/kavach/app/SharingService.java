@@ -187,7 +187,8 @@ public class SharingService extends Service {
                 }
                 String eventId = UUID.nameUUIDFromBytes((kind + ":" + id + ":" + date).getBytes(StandardCharsets.UTF_8)).toString();
                 Vault.enqueue(this, kind, body, eventId);
-                Wire.prefs(this).edit().putLong(kind + "_cursor", id).commit();
+                DurablePreferences.commit(Wire.prefs(this).edit().putLong(kind + "_cursor", id),
+                        "Unable to save the " + kind + " provider cursor");
             }
         }
     }

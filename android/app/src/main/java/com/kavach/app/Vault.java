@@ -33,9 +33,8 @@ public final class Vault {
         cipher.updateAAD((context.getPackageName() + ":" + name).getBytes(StandardCharsets.UTF_8));
         byte[] output = cipher.doFinal(text.getBytes(StandardCharsets.UTF_8));
         byte[] all = Arrays.copyOf(cipher.getIV(), 12 + output.length); System.arraycopy(output, 0, all, 12, output.length);
-        boolean saved = context.getSharedPreferences("vault", Context.MODE_PRIVATE).edit()
-                .putString(name, Base64.getEncoder().encodeToString(all)).commit();
-        if (!saved) throw new IllegalStateException("Unable to save encrypted local data");
+        DurablePreferences.commit(context.getSharedPreferences("vault", Context.MODE_PRIVATE).edit()
+                .putString(name, Base64.getEncoder().encodeToString(all)), "Unable to save encrypted local data");
     }
     public static synchronized String get(Context context, String name, String fallback) throws Exception {
         String stored = context.getSharedPreferences("vault", Context.MODE_PRIVATE).getString(name, null);
@@ -75,7 +74,7 @@ public final class Vault {
         put(context, "outbox", kept.toString());
     }
     public static synchronized void forget(Context context) {
-        context.getSharedPreferences("vault", Context.MODE_PRIVATE).edit().clear().commit();
-        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit();
+        DurablePreferences.clearAll(context.getSharedPreferences("vault", Context.MODE_PRIVATE),
+                context.getSharedPreferences("settings", Context.MODE_PRIVATE));
     }
 }
