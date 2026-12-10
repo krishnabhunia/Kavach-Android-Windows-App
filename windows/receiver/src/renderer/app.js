@@ -1,0 +1,553 @@
+// Kavach Desktop — renderer. Bundled by esbuild into build/app.js.
+// Live SMS, calls, battery and Locate now for the parent's paired children.
+// Every value from Firestore is written with textContent, never as HTML.
+
+import 'leaflet/dist/leaflet.css';
+import L from 'leaflet';
+import { initializeApp } from 'firebase/app';
+import {
+  initializeAuth,
+  indexedDBLocalPersistence,
+  browserLocalPersistence,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signOut
+} from 'firebase/auth';
+import {
+  getFirestore,
+  collection,
+  doc,
+  query,
+  where,
+  orderBy,
+  limit,
+  onSnapshot,
+  setDoc,
+  addDoc,
+  deleteDoc,
+  serverTimestamp
+} from 'firebase/firestore';
+import {
+  generatePairingCode,
+  smsDirection,
+  callLabel,
+  counterpart,
+  callDuration,
+  formatTime,
+  ago,
+  batteryText,
+  locateStatus
+} from '../shared/format.js';
+
+const SMS_LIMIT = 200;
+const CALL_LIMIT = 200;
+const LOCATION_LIMIT = 20;
+const MAX_CODE_ATTEMPTS = 3;
+const LOCATE_HINT_AFTER_MS = 60_000;
+
+const $ = (id) => document.getElementById(id);
+
+const state = {
+  auth: null,
+  db: null,
+  user: null,
+  devices: [],
+  childId: null,
+  activeCode: null,
+  pairedCountAtCode: 0,
+  unsub: { devices: null, sms: null, calls: null, locations: null, command: null },
+  map: null,
+  mapLayer: null,
+  lastLatestKey: null,
+  locateRequestedAt: null
+};
+
+// ---------- small helpers ----------
+
+function log(...args) {
+  console.error('[KavachDesktop]', ...args);
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function show(id, visible) {
+  $(id).hidden = !visible;
+}
+
+function showError(msg) {
+  $('errorText').textContent = msg;
+  show('errorText', true);
+}
+
+function clearError() {
+  show('errorText', false);
+}
+
+function describe(what, e) {
+  log(what + ' failed', e);
+  const code = (e && e.code) || '';
+  let reason = (e && e.message) || String(e);
+  if (code === 'permission-denied') reason = 'permission denied by Firestore rules';
+  else if (code === 'unavailable' || code === 'auth/network-request-failed') reason = 'no internet connection';
+  else if (code === 'auth/invalid-credential' || code === 'auth/wrong-password') reason = 'wrong email or password';
+  else if (code === 'auth/email-already-in-use') reason = 'an account with this email already exists — use Sign in';
+  else if (code === 'auth/weak-password') reason = 'password must be at least 6 characters';
+  else if (code === 'auth/operation-not-allowed') reason = 'Email/Password sign-in is not enabled in the Firebase console';
+  return what + ' failed: ' + reason;
+}
+
+function cryptoRandomInt(n) {
+  const buf = new Uint32Array(1);
+  // Rejection sampling keeps every character equally likely.
+  const max = Math.floor(0x100000000 / n) * n;
+  do { crypto.getRandomValues(buf); } while (buf[0] >= max);
+  return buf[0] % n;
+}
+
+function tsMillis(value) {
+  return value && typeof value.toMillis === 'function' ? value.toMillis() : null;
+}
+
+function stop(key) {
+  const fn = state.unsub[key];
+  if (fn) {
+    try { fn(); } catch (e) { log('unsubscribe ' + key, e); }
+  }
+  state.unsub[key] = null;
+}
+
+function stopAll() {
+  Object.keys(state.unsub).forEach(stop);
+}
+
+function storeGet(key) {
+  try { return window.localStorage.getItem(key); } catch (_) { return null; }
+}
+
+function storeSet(key, value) {
+  try {
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, value);
+  } catch (e) { log('localStorage', e); }
+}
+
+// ---------- start-up ----------
+
+async function start() {
+  try {
+    $('version').textContent = await window.kavach.version();
+  } catch (e) { log('version', e); }
+
+  wireUi();
+
+  let result;
+  try {
+    result = await window.kavach.getConfig();
+  } catch (e) {
+    showError(describe('Reading the Firebase config', e));
+    result = { config: null };
+  }
+  if (!result.config) {
+    showView('setup');
+    return;
+  }
+  initFirebase(result.config);
+}
+
+function initFirebase(config) {
+  try {
+    const app = initializeApp(config);
+    // No popup/redirect resolver: email + password only, so no auth iframe.
+    state.auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
+    state.db = getFirestore(app);
+  } catch (e) {
+    showError(describe('Starting Firebase', e));
+    showView('setup');
+    return;
+  }
+  onAuthStateChanged(state.auth, (user) => {
+    state.user = user;
+    if (user) showHome(); else showAuth();
+  });
+}
+
+function showView(name) {
+  show('setupView', name === 'setup');
+  show('authView', name === 'auth');
+  show('homeView', name === 'home');
+  show('signOutButton', name === 'home');
+  if (name !== 'home') $('signedInAs').textContent = '';
+}
+
+// ---------- UI wiring ----------
+
+function wireUi() {
+  $('saveConfigButton').addEventListener('click', async () => {
+    clearError();
+    const res = await window.kavach.saveConfig($('configInput').value);
+    if (!res.ok) { showError(res.error); return; }
+    // Firebase can only be initialised once per page: reload into the new config.
+    window.location.reload();
+  });
+
+  $('resetConfigButton').addEventListener('click', async () => {
+    const res = await window.kavach.clearConfig();
+    if (!res.ok) { showError('Could not clear the config: ' + res.error); return; }
+    window.location.reload();
+  });
+
+  $('signInButton').addEventListener('click', () => authenticate(false));
+  $('createButton').addEventListener('click', () => authenticate(true));
+  $('passwordInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') authenticate(false); });
+  $('signOutButton').addEventListener('click', doSignOut);
+  $('pairButton').addEventListener('click', () => newPairingCode(1));
+  $('deviceSelect').addEventListener('change', (e) => selectChild(e.target.value));
+  $('locateButton').addEventListener('click', locateNow);
+
+  document.querySelectorAll('.tab').forEach((tab) => {
+    tab.addEventListener('click', () => selectTab(tab.dataset.tab));
+  });
+
+  // Keep "5 min ago" style labels fresh.
+  setInterval(() => { renderDeviceInfo(); renderLocateHint(); }, 30_000);
+}
+
+// ---------- auth ----------
+
+async function authenticate(create) {
+  clearError();
+  const email = $('emailInput').value.trim();
+  const password = $('passwordInput').value;
+  if (!email || !password) { showError('Enter your email and password.'); return; }
+  $('signInButton').disabled = true;
+  $('createButton').disabled = true;
+  try {
+    if (create) await createUserWithEmailAndPassword(state.auth, email, password);
+    else await signInWithEmailAndPassword(state.auth, email, password);
+    // onAuthStateChanged moves to the home view.
+  } catch (e) {
+    showError(describe(create ? 'Create account' : 'Sign-in', e));
+  } finally {
+    $('signInButton').disabled = false;
+    $('createButton').disabled = false;
+  }
+}
+
+async function doSignOut() {
+  await retireCode();
+  stopAll();
+  state.childId = null;
+  try { await signOut(state.auth); } catch (e) { showError(describe('Sign-out', e)); }
+}
+
+function showAuth() {
+  stopAll();
+  clearError();
+  $('passwordInput').value = '';
+  showView('auth');
+}
+
+function showHome() {
+  clearError();
+  showView('home');
+  $('signedInAs').textContent = 'Signed in as ' + (state.user.email || '');
+  state.activeCode = storeGet('kavach.activeCode');
+  state.pairedCountAtCode = Number(storeGet('kavach.pairedCountAtCode') || 0);
+  renderPairCode();
+  stop('devices');
+  const q = query(collection(state.db, 'devices'), where('ownerUid', '==', state.user.uid));
+  state.unsub.devices = onSnapshot(q, onDevices, (e) => showError(describe('Loading devices', e)));
+}
+
+// ---------- devices + pairing ----------
+
+function onDevices(snap) {
+  clearError();
+  const list = snap.docs.map((d) => ({ childId: d.id, data: d.data() }))
+    .sort((a, b) => (a.data.name || '').localeCompare(b.data.name || ''));
+
+  if (state.activeCode && list.length > state.pairedCountAtCode) {
+    // A new child used the code: retire it so it cannot bind another device.
+    retireCode().then(() => {
+      $('pairCode').textContent = 'Child phone paired.';
+      show('pairCode', true);
+    });
+  }
+
+  state.devices = list;
+  const select = $('deviceSelect');
+  select.replaceChildren(...list.map((d) => {
+    const opt = el('option', null, d.data.name || d.childId.slice(0, 8));
+    opt.value = d.childId;
+    return opt;
+  }));
+
+  show('emptyDevices', list.length === 0);
+  if (list.length === 0) {
+    state.childId = null;
+    ['sms', 'calls', 'locations', 'command'].forEach(stop);
+    clearFeeds();
+    renderDeviceInfo();
+    return;
+  }
+  const keep = list.some((d) => d.childId === state.childId) ? state.childId : list[0].childId;
+  select.value = keep;
+  selectChild(keep);
+  renderDeviceInfo();
+}
+
+function currentDevice() {
+  return state.devices.find((d) => d.childId === state.childId) || null;
+}
+
+function renderDeviceInfo() {
+  const d = currentDevice();
+  $('batteryChip').textContent = d ? batteryText(d.data.battery) : '';
+  show('batteryChip', !!d);
+  const seen = d ? tsMillis(d.data.lastSeen) : null;
+  $('lastSeen').textContent = d ? 'Last seen ' + ago(seen, Date.now()) : '';
+}
+
+function renderPairCode() {
+  const box = $('pairCode');
+  if (!state.activeCode) { show('pairCode', false); return; }
+  box.replaceChildren(
+    el('span', null, 'Pairing code: '),
+    el('b', null, state.activeCode),
+    el('span', 'muted', '   Open Kavach Kid on the child\'s phone, type this code and tap Pair.')
+  );
+  show('pairCode', true);
+}
+
+async function retireCode() {
+  const code = state.activeCode;
+  state.activeCode = null;
+  storeSet('kavach.activeCode', null);
+  storeSet('kavach.pairedCountAtCode', null);
+  if (!code || !state.db) return;
+  try {
+    await deleteDoc(doc(state.db, 'pairingCodes', code));
+  } catch (e) {
+    log('Pairing code delete failed', e);
+  }
+}
+
+async function newPairingCode(attempt) {
+  clearError();
+  $('pairButton').disabled = true;
+  if (attempt === 1) await retireCode();
+  const code = generatePairingCode(cryptoRandomInt);
+  // Remember the code before the write so a reload keeps it retire-able.
+  state.activeCode = code;
+  state.pairedCountAtCode = state.devices.length;
+  storeSet('kavach.activeCode', code);
+  storeSet('kavach.pairedCountAtCode', String(state.pairedCountAtCode));
+  try {
+    await setDoc(doc(state.db, 'pairingCodes', code), {
+      ownerUid: state.user.uid,
+      createdAt: serverTimestamp()
+    });
+    renderPairCode();
+  } catch (e) {
+    // A code owned by someone else is rejected by the rules (it would be an update).
+    if (e && e.code === 'permission-denied' && attempt < MAX_CODE_ATTEMPTS) {
+      await newPairingCode(attempt + 1);
+      return;
+    }
+    state.activeCode = null;
+    storeSet('kavach.activeCode', null);
+    renderPairCode();
+    showError(describe('Pairing code', e));
+  } finally {
+    $('pairButton').disabled = false;
+  }
+}
+
+// ---------- feeds ----------
+
+function clearFeeds() {
+  $('smsList').replaceChildren();
+  $('callsBody').replaceChildren();
+  $('smsEmpty').textContent = '';
+  $('callsEmpty').textContent = '';
+  $('lastFix').textContent = '';
+  $('locateStatus').textContent = '';
+  state.locateRequestedAt = null;
+  state.lastLatestKey = null;
+  lastLocationSnap = null;
+  if (state.mapLayer) state.mapLayer.clearLayers();
+}
+
+function selectChild(childId) {
+  if (!childId || (childId === state.childId && state.unsub.sms)) return;
+  state.childId = childId;
+  ['sms', 'calls', 'locations', 'command'].forEach(stop);
+  clearFeeds();
+  renderDeviceInfo();
+
+  const base = ['devices', childId];
+  $('smsEmpty').textContent = 'Loading SMS…';
+  state.unsub.sms = onSnapshot(
+    query(collection(state.db, ...base, 'sms'), orderBy('ts', 'desc'), limit(SMS_LIMIT)),
+    renderSms,
+    (e) => showError(describe('Loading SMS', e))
+  );
+
+  $('callsEmpty').textContent = 'Loading calls…';
+  state.unsub.calls = onSnapshot(
+    query(collection(state.db, ...base, 'calls'), orderBy('ts', 'desc'), limit(CALL_LIMIT)),
+    renderCalls,
+    (e) => showError(describe('Loading calls', e))
+  );
+
+  state.unsub.locations = onSnapshot(
+    query(collection(state.db, ...base, 'locations'), orderBy('ts', 'desc'), limit(LOCATION_LIMIT)),
+    renderLocations,
+    (e) => showError(describe('Loading locations', e))
+  );
+}
+
+function renderSms(snap) {
+  const items = snap.docs.map((d) => {
+    const s = d.data();
+    const type = s.type || '';
+    const li = el('li');
+    const head = el('div', 'head');
+    head.append(
+      el('span', 'dir ' + (type === 'out' ? 'out' : 'in'), smsDirection(type)),
+      el('span', 'addr', counterpart(s.address)),
+      el('span', 'time', formatTime(tsMillis(s.ts)))
+    );
+    li.append(head, el('div', 'body', s.body || ''));
+    return li;
+  });
+  $('smsList').replaceChildren(...items);
+  $('smsEmpty').textContent = items.length ? '' : 'No SMS yet. New messages on the child\'s phone appear here.';
+}
+
+function renderCalls(snap) {
+  const rows = snap.docs.map((d, i) => {
+    const c = d.data();
+    const tr = el('tr');
+    const type = el('td', c.type === 'missed' ? 'missed' : null, callLabel(c.type));
+    tr.append(
+      el('td', 'slim', String(i + 1)),
+      type,
+      el('td', null, counterpart(c.number)),
+      el('td', null, callDuration(c.duration)),
+      el('td', null, formatTime(tsMillis(c.ts)))
+    );
+    return tr;
+  });
+  $('callsBody').replaceChildren(...rows);
+  show('callsTable', rows.length > 0);
+  $('callsEmpty').textContent = rows.length ? '' : 'No calls yet. Calls on the child\'s phone appear here.';
+}
+
+// ---------- location + Locate now ----------
+
+function ensureMap() {
+  if (state.map) return;
+  state.map = L.map('map', { zoomControl: true }).setView([20.59, 78.96], 4);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(state.map);
+  state.mapLayer = L.layerGroup().addTo(state.map);
+}
+
+let lastLocationSnap = null;
+
+function renderLocations(snap) {
+  lastLocationSnap = snap;
+  const fixes = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+    .filter((f) => typeof f.lat === 'number' && typeof f.lng === 'number');
+
+  if (fixes.length === 0) {
+    $('lastFix').textContent = 'No location yet. Click "Locate now".';
+  } else {
+    const latest = fixes[0];
+    const when = tsMillis(latest.ts);
+    const acc = typeof latest.accuracy === 'number' ? ' · within ' + Math.round(latest.accuracy) + ' m' : '';
+    $('lastFix').textContent = 'Last location: ' + formatTime(when) + ' (' + ago(when, Date.now()) + ')' + acc;
+    if (state.locateRequestedAt && when && when >= state.locateRequestedAt) {
+      $('locateStatus').textContent = locateStatus('done');
+      state.locateRequestedAt = null;
+    }
+  }
+  if (!state.map) return; // drawn when the Location tab is first opened
+  state.mapLayer.clearLayers();
+  fixes.slice(1).reverse().forEach((f) => {
+    L.circleMarker([f.lat, f.lng], { radius: 5, color: '#1A3E8C', weight: 1, fillOpacity: 0.5 })
+      .bindTooltip(formatTime(tsMillis(f.ts)))
+      .addTo(state.mapLayer);
+  });
+  if (fixes.length > 0) {
+    const f = fixes[0];
+    if (typeof f.accuracy === 'number' && f.accuracy > 0) {
+      L.circle([f.lat, f.lng], { radius: f.accuracy, color: '#C00000', weight: 1, fillOpacity: 0.08 })
+        .addTo(state.mapLayer);
+    }
+    L.circleMarker([f.lat, f.lng], { radius: 9, color: '#C00000', weight: 2, fillOpacity: 0.85 })
+      .bindTooltip('Latest: ' + formatTime(tsMillis(f.ts)))
+      .addTo(state.mapLayer);
+    if (state.lastLatestKey !== f.id) {
+      state.lastLatestKey = f.id;
+      state.map.setView([f.lat, f.lng], Math.max(state.map.getZoom(), 15));
+    }
+  }
+}
+
+async function locateNow() {
+  if (!state.childId) return;
+  clearError();
+  stop('command');
+  const btn = $('locateButton');
+  btn.disabled = true;
+  setTimeout(() => { btn.disabled = false; }, 10_000);
+  try {
+    const ref = await addDoc(collection(state.db, 'devices', state.childId, 'commands'), {
+      type: 'locate',
+      status: 'pending',
+      requestedAt: serverTimestamp()
+    });
+    state.locateRequestedAt = Date.now() - 5_000; // allow for clock skew
+    $('locateStatus').textContent = locateStatus('pending');
+    state.unsub.command = onSnapshot(ref, (snap) => {
+      const status = snap.get('status');
+      if (status && status !== 'pending') {
+        $('locateStatus').textContent = locateStatus(status);
+        if (status !== 'done') state.locateRequestedAt = null;
+      }
+    }, (e) => showError(describe('Watching the locate request', e)));
+  } catch (e) {
+    btn.disabled = false;
+    showError(describe('Locate now', e));
+  }
+}
+
+function renderLocateHint() {
+  if (!state.locateRequestedAt) return;
+  if (Date.now() - state.locateRequestedAt > LOCATE_HINT_AFTER_MS) {
+    $('locateStatus').textContent =
+      'No answer yet. The phone answers when it receives the wake-up push (see the README).';
+  }
+}
+
+function selectTab(name) {
+  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
+  ['sms', 'calls', 'location'].forEach((p) => show('panel-' + p, p === name));
+  if (name === 'location') {
+    ensureMap();
+    state.map.invalidateSize();
+    if (lastLocationSnap) renderLocations(lastLocationSnap);
+  }
+}
+
+start().catch((e) => showError(describe('Starting Kavach Desktop', e)));
