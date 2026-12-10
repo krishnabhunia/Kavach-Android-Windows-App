@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="kavach_blue">#1A3E8C</color>
+    <color name="kavach_green">#0F6E56</color>
+    <color name="kavach_ink">#1A1A1A</color>
+    <color name="kavach_muted">#5F5E5A</color>
+    <color name="kavach_error">#C00000</color>
+</resources>
