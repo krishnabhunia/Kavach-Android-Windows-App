@@ -9,6 +9,9 @@ const path = require('path');
 const { parseFirebaseConfig } = require('./shared/config.js');
 
 const CONFIG_FILE = 'firebase-config.json';
+// Written by 'Use a different Firebase project': skip config files outside the
+// app's data folder until a new config is saved, so the reset really resets.
+const RESET_MARKER = 'config-reset';
 const REPO_URL = 'https://github.com/krishnabhunia/kavach-android-windows-app';
 
 function log(...args) {
@@ -18,6 +21,7 @@ function log(...args) {
 /** Where a config file may live, in the order they are tried. */
 function configCandidates() {
   const list = [path.join(app.getPath('userData'), CONFIG_FILE)];
+  if (fs.existsSync(path.join(app.getPath('userData'), RESET_MARKER))) return list;
   // electron-builder's portable exe sets this to the folder holding the .exe.
   if (process.env.PORTABLE_EXECUTABLE_DIR) {
     list.push(path.join(process.env.PORTABLE_EXECUTABLE_DIR, CONFIG_FILE));
@@ -47,6 +51,7 @@ function saveConfig(text) {
     const file = path.join(app.getPath('userData'), CONFIG_FILE);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify(parsed.config, null, 2), 'utf8');
+    fs.rmSync(path.join(app.getPath('userData'), RESET_MARKER), { force: true });
     return { ok: true, config: parsed.config };
   } catch (e) {
     log('Saving config failed', e);
@@ -56,7 +61,10 @@ function saveConfig(text) {
 
 function clearConfig() {
   try {
-    fs.rmSync(path.join(app.getPath('userData'), CONFIG_FILE), { force: true });
+    const dir = app.getPath('userData');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.rmSync(path.join(dir, CONFIG_FILE), { force: true });
+    fs.writeFileSync(path.join(dir, RESET_MARKER), new Date().toISOString(), 'utf8');
     return { ok: true };
   } catch (e) {
     log('Clearing config failed', e);

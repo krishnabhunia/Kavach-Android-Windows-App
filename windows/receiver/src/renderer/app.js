@@ -60,7 +60,8 @@ const state = {
   map: null,
   mapLayer: null,
   lastLatestKey: null,
-  locateRequestedAt: null
+  locateRequestedAt: null,
+  locateGen: 0
 };
 
 // ---------- small helpers ----------
@@ -240,20 +241,35 @@ async function authenticate(create) {
 }
 
 async function doSignOut() {
-  await retireCode();
+  retireCode(); // remote delete runs in the background; never blocks sign-out
   stopAll();
-  state.childId = null;
+  resetAccountUi();
   try { await signOut(state.auth); } catch (e) { showError(describe('Sign-out', e)); }
+}
+
+/** Drops everything shown for the previous account before another can see it. */
+function resetAccountUi() {
+  state.devices = [];
+  state.childId = null;
+  state.locateGen++;
+  $('deviceSelect').replaceChildren();
+  show('pairCode', false);
+  show('emptyDevices', false);
+  clearFeeds();
+  renderDeviceInfo();
 }
 
 function showAuth() {
   stopAll();
+  resetAccountUi();
   clearError();
   $('passwordInput').value = '';
   showView('auth');
 }
 
 function showHome() {
+  stopAll();
+  resetAccountUi();
   clearError();
   showView('home');
   $('signedInAs').textContent = 'Signed in as ' + (state.user.email || '');
@@ -274,10 +290,9 @@ function onDevices(snap) {
 
   if (state.activeCode && list.length > state.pairedCountAtCode) {
     // A new child used the code: retire it so it cannot bind another device.
-    retireCode().then(() => {
-      $('pairCode').textContent = 'Child phone paired.';
-      show('pairCode', true);
-    });
+    retireCode();
+    $('pairCode').textContent = 'Child phone paired.';
+    show('pairCode', true);
   }
 
   state.devices = list;
@@ -325,23 +340,25 @@ function renderPairCode() {
   show('pairCode', true);
 }
 
-async function retireCode() {
+/**
+ * Forgets the active code locally at once and deletes it remotely in the
+ * background. Not awaited: offline, Firestore only resolves the delete once the
+ * server acknowledges it, and nothing local should wait for that.
+ */
+function retireCode() {
   const code = state.activeCode;
   state.activeCode = null;
   storeSet('kavach.activeCode', null);
   storeSet('kavach.pairedCountAtCode', null);
   if (!code || !state.db) return;
-  try {
-    await deleteDoc(doc(state.db, 'pairingCodes', code));
-  } catch (e) {
-    log('Pairing code delete failed', e);
-  }
+  deleteDoc(doc(state.db, 'pairingCodes', code))
+    .catch((e) => log('Pairing code delete failed', e));
 }
 
 async function newPairingCode(attempt) {
   clearError();
   $('pairButton').disabled = true;
-  if (attempt === 1) await retireCode();
+  if (attempt === 1) retireCode();
   const code = generatePairingCode(cryptoRandomInt);
   // Remember the code before the write so a reload keeps it retire-able.
   state.activeCode = code;
@@ -387,6 +404,7 @@ function clearFeeds() {
 function selectChild(childId) {
   if (!childId || (childId === state.childId && state.unsub.sms)) return;
   state.childId = childId;
+  state.locateGen++; // any in-flight Locate for the previous child is ignored
   ['sms', 'calls', 'locations', 'command'].forEach(stop);
   clearFeeds();
   renderDeviceInfo();
@@ -505,21 +523,26 @@ function renderLocations(snap) {
 }
 
 async function locateNow() {
-  if (!state.childId) return;
+  const childId = state.childId;
+  if (!childId) return;
   clearError();
   stop('command');
+  const gen = ++state.locateGen;
+  const current = () => gen === state.locateGen && childId === state.childId;
   const btn = $('locateButton');
   btn.disabled = true;
   setTimeout(() => { btn.disabled = false; }, 10_000);
   try {
-    const ref = await addDoc(collection(state.db, 'devices', state.childId, 'commands'), {
+    const ref = await addDoc(collection(state.db, 'devices', childId, 'commands'), {
       type: 'locate',
       status: 'pending',
       requestedAt: serverTimestamp()
     });
+    if (!current()) return; // the parent switched child (or signed out) meanwhile
     state.locateRequestedAt = Date.now() - 5_000; // allow for clock skew
     $('locateStatus').textContent = locateStatus('pending');
     state.unsub.command = onSnapshot(ref, (snap) => {
+      if (!current()) return;
       const status = snap.get('status');
       if (status && status !== 'pending') {
         $('locateStatus').textContent = locateStatus(status);
@@ -528,7 +551,7 @@ async function locateNow() {
     }, (e) => showError(describe('Watching the locate request', e)));
   } catch (e) {
     btn.disabled = false;
-    showError(describe('Locate now', e));
+    if (current()) showError(describe('Locate now', e));
   }
 }
 
