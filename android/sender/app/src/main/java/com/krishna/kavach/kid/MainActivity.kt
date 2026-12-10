@@ -10,6 +10,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.firebase.messaging.FirebaseMessaging
+import com.krishna.kavach.kid.capture.BatteryReader
+import com.krishna.kavach.kid.capture.BatteryReceiver
 import com.krishna.kavach.kid.data.FirebaseRepo
 import com.krishna.kavach.kid.databinding.ActivityMainBinding
 
@@ -17,6 +19,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private val repo = FirebaseRepo()
+    private var batteryReceiver: BatteryReceiver? = null
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
@@ -54,10 +57,28 @@ class MainActivity : AppCompatActivity() {
                 FirebaseMessaging.getInstance().token
                     .addOnSuccessListener { token -> repo.updateFcmToken(uid, token) }
                     .addOnFailureListener { e -> Log.e(TAG, "FCM token fetch failed", e) }
+                // Push an initial battery snapshot so the parent sees it without a plug event.
+                BatteryReader.read(this)?.let { s ->
+                    if (s.level >= 0) repo.updateBattery(uid, s.level, s.charging)
+                }
                 refreshStatus(uid)
             },
             onError = ::showError
         )
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Plug/unplug can't be caught in the manifest on Android 8+, so register live.
+        batteryReceiver = BatteryReceiver.register(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        batteryReceiver?.let {
+            runCatching { unregisterReceiver(it) }
+            batteryReceiver = null
+        }
     }
 
     private fun refreshStatus(uid: String) {
@@ -86,7 +107,11 @@ class MainActivity : AppCompatActivity() {
     private fun requestPermissions() {
         val perms = mutableListOf(
             Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.RECEIVE_SMS,
+            Manifest.permission.READ_SMS,
+            Manifest.permission.READ_CALL_LOG,
+            Manifest.permission.READ_PHONE_STATE
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             perms.add(Manifest.permission.POST_NOTIFICATIONS)
