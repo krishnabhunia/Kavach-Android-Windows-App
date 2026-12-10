@@ -6,9 +6,11 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.ListenerRegistration
 import com.krishna.kavach.family.data.ChildDevice
 import com.krishna.kavach.family.data.FamilyRepo
+import com.krishna.kavach.family.data.PairingCode
 import com.krishna.kavach.family.databinding.ActivityMainBinding
 import com.krishna.kavach.family.ui.SmsAdapter
 
@@ -28,6 +30,12 @@ class MainActivity : AppCompatActivity() {
     private var selectedChildId: String? = null
     private var activeCode: String? = null
     private var pairedCountAtCode = 0
+
+    // Picks up a sign-in that finished while the activity was being recreated
+    // (e.g. rotation): the old instance's callback is dropped, this one fires.
+    private val authListener = FirebaseAuth.AuthStateListener { fa ->
+        if (fa.currentUser != null && binding.authGroup.visibility == View.VISIBLE) showHome()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,7 +57,28 @@ class MainActivity : AppCompatActivity() {
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
 
+        savedInstanceState?.let {
+            activeCode = it.getString(KEY_CODE)
+            pairedCountAtCode = it.getInt(KEY_PAIRED_COUNT)
+        }
         if (repo.uid() != null) showHome() else showAuth()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        repo.addAuthListener(authListener)
+    }
+
+    override fun onStop() {
+        repo.removeAuthListener(authListener)
+        super.onStop()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        // Keep the live pairing code across rotation so it can still be retired.
+        outState.putString(KEY_CODE, activeCode)
+        outState.putInt(KEY_PAIRED_COUNT, pairedCountAtCode)
     }
 
     override fun onDestroy() {
@@ -67,10 +96,13 @@ class MainActivity : AppCompatActivity() {
             return
         }
         setAuthBusy(true)
-        val onOk = { setAuthBusy(false); showHome() }
+        val onOk = {
+            setAuthBusy(false)
+            if (binding.authGroup.visibility == View.VISIBLE) showHome()
+        }
         val onError = { msg: String -> setAuthBusy(false); showError(msg) }
-        if (create) repo.createAccount(email, password, onOk, onError)
-        else repo.signIn(email, password, onOk, onError)
+        if (create) repo.createAccount(this, email, password, onOk, onError)
+        else repo.signIn(this, email, password, onOk, onError)
     }
 
     private fun setAuthBusy(busy: Boolean) {
@@ -100,7 +132,13 @@ class MainActivity : AppCompatActivity() {
         binding.authGroup.visibility = View.GONE
         binding.homeGroup.visibility = View.VISIBLE
         binding.signedInAs.text = getString(R.string.signed_in_as, repo.email() ?: "")
-        binding.pairCode.visibility = View.GONE
+        val code = activeCode
+        if (code != null) {
+            binding.pairCode.text = getString(R.string.pair_code_shown, code)
+            binding.pairCode.visibility = View.VISIBLE
+        } else {
+            binding.pairCode.visibility = View.GONE
+        }
         smsAdapter.submitList(emptyList())
         devicesReg?.remove()
         devicesReg = repo.listenDevices(::onDevices, ::showError)
@@ -136,20 +174,29 @@ class MainActivity : AppCompatActivity() {
         selectChild(list[keep].childId)
     }
 
-    private fun newPairingCode() {
+    private fun newPairingCode(attempt: Int = 1) {
         binding.pairButton.isEnabled = false
-        activeCode?.let { repo.deletePairingCode(it) }
-        repo.createPairingCode(
-            onCode = { code ->
+        if (attempt == 1) activeCode?.let { repo.deletePairingCode(it) }
+        // Remember the code before the write so a rotation mid-write keeps it.
+        val code = PairingCode.generate()
+        activeCode = code
+        pairedCountAtCode = devices.size
+        repo.writePairingCode(
+            this, code,
+            onOk = {
                 binding.pairButton.isEnabled = true
-                activeCode = code
-                pairedCountAtCode = devices.size
                 binding.pairCode.text = getString(R.string.pair_code_shown, code)
                 binding.pairCode.visibility = View.VISIBLE
             },
-            onError = { msg ->
-                binding.pairButton.isEnabled = true
-                showError(msg)
+            onError = { taken, msg ->
+                if (taken && attempt < FamilyRepo.MAX_CODE_ATTEMPTS) {
+                    newPairingCode(attempt + 1)
+                } else {
+                    activeCode = null
+                    binding.pairButton.isEnabled = true
+                    binding.pairCode.visibility = View.GONE
+                    showError(msg)
+                }
             }
         )
     }
@@ -186,5 +233,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun clearError() {
         binding.errorText.visibility = View.GONE
+    }
+
+    companion object {
+        private const val KEY_CODE = "active_pairing_code"
+        private const val KEY_PAIRED_COUNT = "paired_count_at_code"
     }
 }

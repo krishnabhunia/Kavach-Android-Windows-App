@@ -1,5 +1,6 @@
 package com.krishna.kavach.family.data
 
+import android.app.Activity
 import android.util.Log
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
@@ -28,39 +29,46 @@ class FamilyRepo {
     fun uid(): String? = auth.currentUser?.uid
     fun email(): String? = auth.currentUser?.email
 
-    fun signIn(email: String, password: String, onOk: () -> Unit, onError: (String) -> Unit) {
+    // Auth callbacks are scoped to the activity, so a result that lands after a
+    // rotation never reaches the destroyed instance; the new instance learns the
+    // outcome from its AuthStateListener instead.
+    fun signIn(activity: Activity, email: String, password: String, onOk: () -> Unit, onError: (String) -> Unit) {
         auth.signInWithEmailAndPassword(email, password)
-            .addOnSuccessListener { onOk() }
-            .addOnFailureListener { e -> onError(describe("Sign-in", e)) }
+            .addOnSuccessListener(activity) { onOk() }
+            .addOnFailureListener(activity) { e -> onError(describe("Sign-in", e)) }
     }
 
-    fun createAccount(email: String, password: String, onOk: () -> Unit, onError: (String) -> Unit) {
+    fun createAccount(activity: Activity, email: String, password: String, onOk: () -> Unit, onError: (String) -> Unit) {
         auth.createUserWithEmailAndPassword(email, password)
-            .addOnSuccessListener { onOk() }
-            .addOnFailureListener { e -> onError(describe("Create account", e)) }
+            .addOnSuccessListener(activity) { onOk() }
+            .addOnFailureListener(activity) { e -> onError(describe("Create account", e)) }
     }
 
     fun signOut() = auth.signOut()
 
+    fun addAuthListener(listener: FirebaseAuth.AuthStateListener) = auth.addAuthStateListener(listener)
+    fun removeAuthListener(listener: FirebaseAuth.AuthStateListener) = auth.removeAuthStateListener(listener)
+
     /**
-     * Writes pairingCodes/{code} = { ownerUid, createdAt }. A code that already
-     * belongs to someone else is rejected by the rules (it would be an update),
-     * so we retry with a fresh code a few times.
+     * Writes pairingCodes/{code} = { ownerUid, createdAt }. The caller picks the
+     * code (and remembers it before the write, so it survives a rotation). A code
+     * that already belongs to someone else is rejected by the rules (it would be
+     * an update): onError gets taken = true so the caller can retry with another.
      */
-    fun createPairingCode(onCode: (String) -> Unit, onError: (String) -> Unit, attempt: Int = 1) {
-        val owner = uid() ?: return onError("Sign in first.")
-        val code = PairingCode.generate()
+    fun writePairingCode(
+        activity: Activity,
+        code: String,
+        onOk: () -> Unit,
+        onError: (taken: Boolean, message: String) -> Unit
+    ) {
+        val owner = uid() ?: return onError(false, "Sign in first.")
         db.collection("pairingCodes").document(code)
             .set(mapOf("ownerUid" to owner, "createdAt" to FieldValue.serverTimestamp()))
-            .addOnSuccessListener { onCode(code) }
-            .addOnFailureListener { e ->
-                val denied = (e as? FirebaseFirestoreException)?.code ==
+            .addOnSuccessListener(activity) { onOk() }
+            .addOnFailureListener(activity) { e ->
+                val taken = (e as? FirebaseFirestoreException)?.code ==
                     FirebaseFirestoreException.Code.PERMISSION_DENIED
-                if (denied && attempt < MAX_CODE_ATTEMPTS) {
-                    createPairingCode(onCode, onError, attempt + 1)
-                } else {
-                    onError(describe("Pairing code", e))
-                }
+                onError(taken, describe("Pairing code", e))
             }
     }
 
@@ -124,7 +132,7 @@ class FamilyRepo {
 
     companion object {
         private const val TAG = "KavachFamily"
-        private const val MAX_CODE_ATTEMPTS = 3
+        const val MAX_CODE_ATTEMPTS = 3
         const val SMS_LIMIT = 200L
     }
 }
