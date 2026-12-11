@@ -78,6 +78,7 @@ const state = {
   smsMode: 'threads',   // 'threads' (Conversations) or 'all'
   openThread: null,     // key of the conversation shown on the right
   convoScrollPending: false, // scroll to the newest message once the SMS tab is visible
+  convoAtBottom: true,      // was the reader at the newest message (measured while visible)
   merge: { running: false, gen: 0, retryAt: 0, retryTimer: null }
 };
 
@@ -232,6 +233,9 @@ function wireUi() {
   $('locateButton').addEventListener('click', locateNow);
   $('smsModeThreads').addEventListener('click', () => setSmsMode('threads'));
   $('smsModeAll').addEventListener('click', () => setSmsMode('all'));
+  $('convoBody').addEventListener('scroll', () => {
+    if (!$('panel-sms').hidden) state.convoAtBottom = isConvoAtBottom();
+  });
 
   document.querySelectorAll('.tab').forEach((tab) => {
     tab.addEventListener('click', () => selectTab(tab.dataset.tab));
@@ -638,7 +642,8 @@ function renderConversation(thread) {
     return;
   }
   const sameThread = body.dataset.key === thread.key;
-  const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
+  // A hidden tab measures 0 everywhere, so use what was measured while it was visible.
+  const atBottom = $('panel-sms').hidden ? state.convoAtBottom : isConvoAtBottom();
   $('convoHead').textContent = thread.address + ' · ' + thread.count + (thread.count === 1 ? ' message' : ' messages');
   const nodes = [];
   let lastDay = null;
@@ -655,8 +660,13 @@ function renderConversation(thread) {
   // A hidden SMS tab has no layout (scrollHeight 0), so scroll when it is shown.
   if (!sameThread || atBottom || state.convoScrollPending) {
     if ($('panel-sms').hidden) state.convoScrollPending = true;
-    else { body.scrollTop = body.scrollHeight; state.convoScrollPending = false; }
+    else { body.scrollTop = body.scrollHeight; state.convoScrollPending = false; state.convoAtBottom = true; }
   }
+}
+
+function isConvoAtBottom() {
+  const body = $('convoBody');
+  return body.scrollHeight - body.scrollTop - body.clientHeight < 40;
 }
 
 function renderCalls(snap) {
@@ -780,6 +790,7 @@ function selectTab(name) {
     const body = $('convoBody');
     body.scrollTop = body.scrollHeight;
     state.convoScrollPending = false;
+    state.convoAtBottom = true;
   }
   if (name === 'location') {
     ensureMap();
