@@ -1,6 +1,8 @@
 package com.krishna.kavach.kid.data
 
 import android.util.Log
+import com.google.android.gms.tasks.Task
+import com.google.firebase.Timestamp
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
@@ -8,6 +10,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
+import java.util.Date
 
 /**
  * Thin wrapper over Firebase Auth + Firestore for the Kavach Kid sender.
@@ -44,12 +47,18 @@ class FirebaseRepo {
 
     private fun deviceRef(uid: String) = db.collection("devices").document(uid)
 
-    fun ensureDeviceDoc(uid: String, onError: (String) -> Unit = {}) {
-        val data = mapOf(
+    /**
+     * hwId is Android's per-app device id (Settings.Secure.ANDROID_ID). It stays
+     * the same across reinstalls signed with the same key, so the parent apps can
+     * recognise "the same phone paired again" and merge the old entry into the new one.
+     */
+    fun ensureDeviceDoc(uid: String, hwId: String?, onError: (String) -> Unit = {}) {
+        val data = mutableMapOf<String, Any>(
             "deviceUid" to uid,
             "name" to android.os.Build.MODEL,
             "lastSeen" to FieldValue.serverTimestamp()
         )
+        if (!hwId.isNullOrBlank()) data["hwId"] = hwId
         deviceRef(uid).set(data, SetOptions.merge())
             .addOnFailureListener { e -> report("Device registration", e, onError) }
     }
@@ -105,6 +114,21 @@ class FirebaseRepo {
             .addOnFailureListener { e -> Log.e(TAG, "SMS write failed", e); onDone(false) }
     }
 
+    /**
+     * One SENT SMS, stored as sms/out-<provider id> so a re-sync overwrites
+     * instead of duplicating. ts is the phone's send time, not upload time.
+     */
+    fun writeSentSms(uid: String, providerId: Long, address: String?, body: String?, sentAtMillis: Long): Task<Void> =
+        deviceRef(uid).collection("sms").document("out-$providerId").set(
+            mapOf(
+                "address" to (address ?: ""),
+                "body" to (body ?: ""),
+                "type" to "out",
+                "ts" to Timestamp(Date(sentAtMillis)),
+                "smsId" to providerId
+            )
+        )
+
     /** Append one call-log record. type is "in" / "out" / "missed" / "other". */
     fun writeCall(
         uid: String,
@@ -155,7 +179,10 @@ class FirebaseRepo {
                     Log.e(TAG, "Pairing code not found or has no ownerUid")
                     onResult(false)
                 } else {
-                    deviceRef(uid).set(mapOf("ownerUid" to ownerUid), SetOptions.merge())
+                    deviceRef(uid).set(
+                        mapOf("ownerUid" to ownerUid, "pairedAt" to FieldValue.serverTimestamp()),
+                        SetOptions.merge()
+                    )
                         .addOnSuccessListener { onResult(true) }
                         .addOnFailureListener { e ->
                             Log.e(TAG, "Pairing bind failed", e)

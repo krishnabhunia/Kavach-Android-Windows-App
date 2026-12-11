@@ -11,8 +11,8 @@ android {
         applicationId = "com.krishna.kavach.kid"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1001001
-        versionName = "1.1.1"
+        versionCode = 1002000
+        versionName = "1.2.0"
     }
 
     // Release signing comes from the CI secrets (KAVACH_KEYSTORE_* environment
@@ -65,6 +65,7 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
 
     testImplementation("junit:junit:4.13.2")
 }

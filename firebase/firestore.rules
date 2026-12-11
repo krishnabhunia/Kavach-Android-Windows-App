@@ -63,13 +63,17 @@ service cloud.firestore {
                               || request.auth.uid == resource.data.ownerUid))
                        );
 
-      allow delete: if false;
+      // The owning parent may delete the device record, to remove the old
+      // duplicate after a re-paired phone's history has been merged across.
+      allow delete: if isSignedIn() && request.auth.uid == resource.data.ownerUid;
 
       // --- Telemetry: sms, calls, locations (NOT commands) ---
       match /{coll}/{docId} {
         allow read: if isOwner(childId);
         allow create, update: if coll != 'commands' && isDevice(childId);
-        allow delete: if false;
+        // The owning parent may delete telemetry, so a re-paired phone's old
+        // records can be merged into the new device and the old ones removed.
+        allow delete: if coll != 'commands' && isOwner(childId);
       }
 
       // --- Commands: parent requests a locate, child fulfils it ---

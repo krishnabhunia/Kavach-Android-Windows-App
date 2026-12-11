@@ -11,4 +11,12 @@
     <string name="row_calls">Calls</string>
     <string name="row_battery">Battery</string>
     <string name="syncing">syncing</string>
+    <string name="sync_channel">Kavach background sync</string>
+    <string name="sync_notification_title">Kavach is active</string>
+    <string name="sync_notification_text">Sharing with your parent</string>
+    <string name="sync_section">Sent SMS sync</string>
+    <string name="sync_realtime">Real-time (shows a notification)</string>
+    <string name="sync_periodic">Every 15 minutes (no notification)</string>
+    <string name="sync_hint_realtime">Sent messages sync within seconds. Android shows a permanent \"Kavach is active\" notification; you can silence it in Settings → Apps → Kavach Kid → Notifications.</string>
+    <string name="sync_hint_periodic">No notification. Sent messages can take up to about 15 minutes to appear.</string>
 </resources>

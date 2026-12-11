@@ -2,17 +2,22 @@ package com.krishna.kavach.kid
 
 import android.Manifest
 import android.os.Build
+import android.provider.Settings
+import android.widget.RadioGroup
 import android.os.Bundle
 import android.util.Log
 import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import android.annotation.SuppressLint
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.firebase.messaging.FirebaseMessaging
 import com.krishna.kavach.kid.capture.BatteryReader
 import com.krishna.kavach.kid.capture.BatteryReceiver
 import com.krishna.kavach.kid.data.FirebaseRepo
+import com.krishna.kavach.kid.sync.SentSmsSync
+import com.krishna.kavach.kid.sync.SyncMode
 import com.krishna.kavach.kid.databinding.ActivityMainBinding
 
 class MainActivity : AppCompatActivity() {
@@ -31,6 +36,7 @@ class MainActivity : AppCompatActivity() {
 
         requestPermissions()
         startSignIn()
+        setupSyncModeUi()
 
         binding.pairButton.setOnClickListener {
             val code = binding.codeInput.text.toString().trim()
@@ -53,7 +59,7 @@ class MainActivity : AppCompatActivity() {
     private fun startSignIn() {
         repo.ensureSignedIn(
             onReady = { uid ->
-                repo.ensureDeviceDoc(uid, onError = ::showError)
+                repo.ensureDeviceDoc(uid, androidId(), onError = ::showError)
                 FirebaseMessaging.getInstance().token
                     .addOnSuccessListener { token -> repo.updateFcmToken(uid, token) }
                     .addOnFailureListener { e -> Log.e(TAG, "FCM token fetch failed", e) }
@@ -71,6 +77,33 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         // Plug/unplug can't be caught in the manifest on Android 8+, so register live.
         batteryReceiver = BatteryReceiver.register(this)
+        // Start/stop the chosen sync mode, and catch up on sent SMS in the background.
+        SyncMode.apply(this)
+        if (SentSmsSync.hasPermission(this)) {
+            Thread { runCatching { SentSmsSync.run(this) } }.start()
+        }
+    }
+
+    @SuppressLint("HardwareIds")
+    private fun androidId(): String? =
+        runCatching { Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) }.getOrNull()
+
+    private fun setupSyncModeUi() {
+        val saved = SyncMode.load(this)
+        binding.syncModeGroup.check(
+            if (saved == SyncMode.REALTIME) R.id.syncRealtime else R.id.syncPeriodic
+        )
+        binding.syncModeGroup.setOnCheckedChangeListener { _: RadioGroup, id: Int ->
+            val mode = if (id == R.id.syncPeriodic) SyncMode.PERIODIC else SyncMode.REALTIME
+            SyncMode.save(this, mode)
+            SyncMode.apply(this)
+            binding.syncModeHint.text = getString(
+                if (mode == SyncMode.REALTIME) R.string.sync_hint_realtime else R.string.sync_hint_periodic
+            )
+        }
+        binding.syncModeHint.text = getString(
+            if (saved == SyncMode.REALTIME) R.string.sync_hint_realtime else R.string.sync_hint_periodic
+        )
     }
 
     override fun onStop() {
