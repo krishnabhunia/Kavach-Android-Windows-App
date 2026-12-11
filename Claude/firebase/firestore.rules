@@ -1,0 +1,103 @@
+rules_version = '2';
+
+// Kavach Firestore security rules (v1).
+//
+// Model:
+//   devices/{childId} is one paired child device. The doc records:
+//     ownerUid  - the parent account that owns/reads this device
+//     deviceUid - the child device's own auth uid (writes telemetry)
+//
+//   Only the owning parent can read a device and its telemetry.
+//   Only the child device can write telemetry.
+//   The parent issues locate commands; the child marks them done.
+//
+// These rules are intentionally conservative: deny by default, every
+// path guarded by auth and by the device's ownerUid / deviceUid.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function deviceData(childId) {
+      return get(/databases/$(database)/documents/devices/$(childId)).data;
+    }
+
+    function isOwner(childId) {
+      return isSignedIn() && request.auth.uid == deviceData(childId).ownerUid;
+    }
+
+    function isDevice(childId) {
+      return isSignedIn() && request.auth.uid == deviceData(childId).deviceUid;
+    }
+
+    // --- Device record ---
+    match /devices/{childId} {
+      // The owning parent and the device itself may read the record
+      // (the device needs to read its own paired status).
+      allow read: if isSignedIn()
+                  && (request.auth.uid == resource.data.ownerUid
+                      || request.auth.uid == resource.data.deviceUid);
+
+      // The child device creates its own record, binding deviceUid to itself.
+      allow create: if isSignedIn()
+                    && request.auth.uid == request.resource.data.deviceUid;
+
+      // deviceUid is immutable. ownerUid may be set once, by the device, during
+      // pairing (first-time bind); after that it is immutable. This lets a fresh
+      // install bind its parent without ever letting either side rewrite the
+      // identities afterwards.
+      allow update: if isSignedIn()
+                    && request.resource.data.deviceUid == resource.data.deviceUid
+                    && (
+                         // first-time pairing: owner not yet set, device binds it
+                         (request.auth.uid == resource.data.deviceUid
+                          && !("ownerUid" in resource.data))
+                         ||
+                         // ordinary update once paired: identities unchanged
+                         (("ownerUid" in resource.data)
+                          && request.resource.data.ownerUid == resource.data.ownerUid
+                          && (request.auth.uid == resource.data.deviceUid
+                              || request.auth.uid == resource.data.ownerUid))
+                       );
+
+      // The owning parent may delete the device record, to remove the old
+      // duplicate after a re-paired phone's history has been merged across.
+      allow delete: if isSignedIn() && request.auth.uid == resource.data.ownerUid;
+
+      // --- Telemetry: sms, calls, locations (NOT commands) ---
+      match /{coll}/{docId} {
+        allow read: if isOwner(childId);
+        allow create, update: if coll != 'commands' && isDevice(childId);
+        // The owning parent may delete telemetry, so a re-paired phone's old
+        // records can be merged into the new device and the old ones removed.
+        allow delete: if coll != 'commands' && isOwner(childId);
+      }
+
+      // --- Commands: parent requests a locate, child fulfils it ---
+      match /commands/{cmdId} {
+        allow read: if isOwner(childId) || isDevice(childId);
+        allow create: if isOwner(childId);
+        allow update: if isDevice(childId);
+        allow delete: if false;
+      }
+    }
+
+    // --- Pairing codes ---
+    // A parent provisions a short-lived code (pairingCodes/{code} = { ownerUid }).
+    // The child reads it once during pairing to learn the parent's ownerUid.
+    // Knowing the code is the shared secret; only the owning parent may write it.
+    match /pairingCodes/{code} {
+      // Single-code lookup only: a client must know the exact code (doc id).
+      // `get` is allowed; `list` is NOT, so the collection cannot be enumerated
+      // to harvest codes / ownerUids.
+      allow get: if isSignedIn();
+      allow create: if isSignedIn()
+                    && request.auth.uid == request.resource.data.ownerUid;
+      allow update, delete: if isSignedIn()
+                    && request.auth.uid == resource.data.ownerUid;
+    }
+  }
+}

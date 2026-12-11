@@ -25,11 +25,11 @@ local.properties
 *.jks
 *.p12
 
-# Firebase JSON files outside version control. Two paths are tracked dummy
-# placeholders from main and MUST NEVER be replaced with real secrets in commits.
+# Firebase JSON files outside version control. Claude's two tracked dummy
+# placeholders must never be replaced with real configuration in commits.
 google-services.json
-!android/sender/app/google-services.json
-!android/receiver/app/google-services.json
+!Claude/android/sender/app/google-services.json
+!Claude/android/receiver/app/google-services.json
 firebase-config.json
 serviceAccountKey.json
 
@@ -54,3 +54,7 @@ firebase-debug.log
 *-debug.log
 .DS_Store
 Thumbs.db
+
+# Local copies of signing material
+*kavach-signing-secrets*.txt
+*kavach-release*base64*.txt

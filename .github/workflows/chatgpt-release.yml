@@ -1,0 +1,228 @@
+name: ChatGPT Kavach - Build, test and release
+
+on:
+  pull_request:
+    paths:
+      - 'ChatGPT/**'
+      - '.github/workflows/chatgpt-release.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'ChatGPT/**'
+      - '.github/workflows/chatgpt-release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chatgpt-kavach-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ChatGPT
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      variant: ${{ steps.signing.outputs.variant }}
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: offscreen
+      KAVACH_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.4'
+      - name: Calculate automatic version
+        id: version
+        shell: pwsh
+        run: |
+          if ('${{ github.event_name }}' -eq 'pull_request') { python common/scripts/version.py --beta }
+          else { python common/scripts/version.py }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install Poetry and dependencies
+        shell: pwsh
+        run: |
+          python -m pip install poetry==2.4.1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          poetry check --lock --strict
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          poetry install --with desktop,dev --no-interaction
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Python checks and Windows UI / DPAPI tests
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/test-reports | Out-Null
+          poetry run ruff check common server windows tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          poetry run pytest -q --junitxml=dist/test-reports/pytest.xml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          poetry run pip freeze | Out-File -Encoding utf8 dist/test-reports/python-packages.txt
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK
+        shell: pwsh
+        run: |
+          $sdkmanager = Join-Path $env:ANDROID_HOME 'cmdline-tools/latest/bin/sdkmanager.bat'
+          if (!(Test-Path $sdkmanager)) { throw 'Runner Android SDK command-line tools are required.' }
+          & $sdkmanager 'platform-tools' 'platforms;android-37.0' 'build-tools;36.0.0'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          gradle-version: '9.3.1'
+      - name: Prepare persistent signing or isolated preview
+        id: signing
+        env:
+          KAVACH_KEYSTORE_BASE64: ${{ secrets.KAVACH_KEYSTORE_BASE64 }}
+          KAVACH_KEYSTORE_PASSWORD: ${{ secrets.KAVACH_KEYSTORE_PASSWORD }}
+          KAVACH_KEY_ALIAS: ${{ secrets.KAVACH_KEY_ALIAS }}
+          KAVACH_KEY_PASSWORD: ${{ secrets.KAVACH_KEY_PASSWORD }}
+        shell: pwsh
+        run: |
+          if ($env:KAVACH_KEYSTORE_BASE64) {
+            if (!$env:KAVACH_KEYSTORE_PASSWORD -or !$env:KAVACH_KEY_ALIAS -or !$env:KAVACH_KEY_PASSWORD) { throw 'All four Android signing secrets are required.' }
+            [IO.File]::WriteAllBytes((Join-Path $PWD 'android/release.jks'), [Convert]::FromBase64String($env:KAVACH_KEYSTORE_BASE64))
+            'variant=release' >> $env:GITHUB_OUTPUT
+          } elseif ('${{ github.event_name }}' -eq 'pull_request') {
+            'variant=debug' >> $env:GITHUB_OUTPUT
+            Write-Output '::notice title=Preview signing::Disposable .preview APKs only. Configure persistent signing secrets before merging for a stable release.'
+          } else {
+            throw 'Stable release blocked: configure KAVACH_KEYSTORE_BASE64, KAVACH_KEYSTORE_PASSWORD, KAVACH_KEY_ALIAS and KAVACH_KEY_PASSWORD.'
+          }
+      - name: Android tests, lint and both APKs
+        env:
+          KAVACH_KEYSTORE_PASSWORD: ${{ secrets.KAVACH_KEYSTORE_PASSWORD }}
+          KAVACH_KEY_ALIAS: ${{ secrets.KAVACH_KEY_ALIAS }}
+          KAVACH_KEY_PASSWORD: ${{ secrets.KAVACH_KEY_PASSWORD }}
+          KAVACH_VERSION: ${{ steps.version.outputs.version }}
+          KAVACH_VERSION_CODE: ${{ steps.version.outputs.code }}
+        shell: pwsh
+        run: |
+          $variant = (Get-Culture).TextInfo.ToTitleCase('${{ steps.signing.outputs.variant }}')
+          gradle -p android ":app:testSenderDebugUnitTest" ":app:testReceiverDebugUnitTest" ":app:lintSender${variant}" ":app:lintReceiver${variant}" ":app:assembleSender${variant}" ":app:assembleReceiver${variant}" --no-daemon
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item android/app/build/reports dist/test-reports/android -Recurse -Force
+      - name: Verify Android APK signatures
+        shell: pwsh
+        run: |
+          $signer = Join-Path $env:ANDROID_HOME 'build-tools/36.0.0/apksigner.bat'
+          foreach ($role in @('sender', 'receiver')) {
+            $apks = @(Get-ChildItem "android/app/build/outputs/apk/$role/${{ steps.signing.outputs.variant }}/*.apk")
+            if ($apks.Count -ne 1) { throw "Expected exactly one $role APK." }
+            & $signer verify --verbose --print-certs $apks[0].FullName
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Build Windows portable executable
+        shell: pwsh
+        run: |
+          poetry run python common/scripts/build_windows.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Smoke-test the packaged Windows executable offscreen
+        shell: pwsh
+        run: |
+          $report = Join-Path $PWD 'dist/test-reports/windows-packaged-smoke.json'
+          $process = Start-Process -FilePath (Join-Path $PWD 'dist/Kavach.exe') -ArgumentList @('--smoke-test', "`"$report`"") -WindowStyle Hidden -PassThru
+          if (!$process.WaitForExit(60000)) { $process.Kill(); throw 'Packaged Windows smoke test timed out.' }
+          if ($process.ExitCode -ne 0 -or !(Test-Path $report)) { throw 'Packaged Windows smoke test failed.' }
+          $result = Get-Content -Raw $report | ConvertFrom-Json
+          if (!$result.ok -or $result.pages -ne 7 -or !$result.dpapi) { throw 'Packaged smoke report is invalid.' }
+      - name: Build per-user Windows installer
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          if (!(Test-Path $iscc)) { throw 'Inno Setup 6 is required on the Windows runner.' }
+          & $iscc '/DAppVersion=${{ steps.version.outputs.version }}' windows/installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Assemble the single distribution
+        env:
+          KAVACH_VERSION_CODE: ${{ steps.version.outputs.code }}
+        shell: pwsh
+        run: |
+          poetry run python common/scripts/package.py --version '${{ steps.version.outputs.version }}' --variant '${{ steps.signing.outputs.variant }}'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: One ZIP artifact for all implemented platforms
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Kavach_${{ steps.version.outputs.version }}
+          path: ChatGPT/dist/package/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove signing material
+        if: always()
+        shell: pwsh
+        run: Remove-Item android/release.jks -Force -ErrorAction SilentlyContinue
+
+
+  publish:
+    needs: [build]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Kavach_${{ needs.build.outputs.version }}
+          path: payload
+          skip-decompress: true
+      - name: Verify and name the single release ZIP
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python - <<'PY'
+          from pathlib import Path, PurePosixPath
+          import hashlib, json, os, shutil, zipfile
+          files = [p for p in Path("payload").rglob("*") if p.is_file()]
+          if len(files) != 1 or not zipfile.is_zipfile(files[0]):
+              raise RuntimeError("Expected exactly one raw artifact ZIP")
+          version = os.environ["VERSION"]
+          with zipfile.ZipFile(files[0]) as archive:
+              names = archive.namelist()
+              if len(names) != len(set(names)) or any(PurePosixPath(n).is_absolute() or ".." in PurePosixPath(n).parts or "\\" in n for n in names):
+                  raise RuntimeError("Unsafe or duplicate archive path")
+              manifest = json.loads(archive.read("release-manifest.json"))
+              if manifest["version"] != version or manifest["commit"] != os.environ["SOURCE_SHA"]:
+                  raise RuntimeError("Artifact source/version mismatch")
+              expected = {f"portable/Kavach_{version}.exe", f"windows-x64/Kavach_{version}.exe",
+                          f"Android/KavachSender_{version}.apk", f"Android/KavachReceiver_{version}.apk"}
+              if set(manifest["sha256"]) != expected:
+                  raise RuntimeError("Unexpected binary layout")
+              for name, digest in manifest["sha256"].items():
+                  if hashlib.sha256(archive.read(name)).hexdigest() != digest:
+                      raise RuntimeError("Binary hash mismatch: " + name)
+              if archive.testzip() is not None:
+                  raise RuntimeError("Corrupt artifact ZIP")
+          shutil.copyfile(files[0], "Kavach_" + version + ".zip")
+          PY
+      - name: Publish beta from PR or stable from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          SIGNING_VARIANT: ${{ needs.build.outputs.variant }}
+        run: |
+          set -euo pipefail
+          tag="v${VERSION}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo 'Release already exists; immutable release assets will not be replaced.'
+            exit 0
+          fi
+          flags=()
+          if [ "$EVENT_NAME" = 'pull_request' ]; then flags+=(--prerelease); fi
+          printf 'Android Sender + Android Receiver + Windows Receiver.\n\nAn HTTPS relay must be deployed separately; read docs/SETUP.md in the ZIP.\nAndroid signing mode: %s.\nPhysical-device acceptance tests remain required.\n' "$SIGNING_VARIANT" > notes.md
+          if [ "$SIGNING_VARIANT" = 'debug' ]; then printf '\nWARNING: disposable preview APKs, not production or upgrade-safe builds.\n' >> notes.md; fi
+          gh release create "$tag" "Kavach_${VERSION}.zip" --target "$SOURCE_SHA" --title "Kavach ${VERSION}" --notes-file notes.md "${flags[@]}"
