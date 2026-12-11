@@ -18,3 +18,10 @@ uploads them to Firestore. Transparent status UI.
 | Pairing | Enter parent's code → bind device |
 
 Code lands in Phases 2–3. See [`../../docs/DESIGN.md`](../../docs/DESIGN.md).
+
+## Updates (1.10.0)
+
+The main screen has an **Updates** section: "Check for updates daily" (on by default) and a
+"Check for updates" / "Update to x.y.z" button. The APK comes from the public `kavach-releases`
+repo, is SHA-256 checked, and is installed through Android's installer (allow "Install unknown
+apps" for Kavach Kid the first time). In the no-notification sync mode the daily check stays silent.
