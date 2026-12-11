@@ -11,8 +11,8 @@ android {
         applicationId = "com.krishna.kavach.kid"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1002000
-        versionName = "1.2.0"
+        versionCode = 1002001
+        versionName = "1.2.1"
     }
 
     // Release signing comes from the CI secrets (KAVACH_KEYSTORE_* environment

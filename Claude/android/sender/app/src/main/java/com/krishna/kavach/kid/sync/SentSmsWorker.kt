@@ -5,10 +5,16 @@ import android.util.Log
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 
-/** The 15-minute safety net: uploads any sent SMS the service missed. */
+/**
+ * The 15-minute safety net. Drains the incremental backlog by id first (covers
+ * long offline gaps and busy days, no time/size cap), then runs the bounded
+ * recent-window reconcile to catch any message that moved into the sent box
+ * with an older id.
+ */
 class SentSmsWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
 
     override fun doWork(): Result = try {
+        SentSmsSync.run(applicationContext, reconcile = false)
         SentSmsSync.run(applicationContext, reconcile = true)
         Result.success()
     } catch (e: Exception) {
