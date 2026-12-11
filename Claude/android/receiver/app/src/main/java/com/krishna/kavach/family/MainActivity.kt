@@ -12,6 +12,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.ListenerRegistration
 import com.krishna.kavach.family.data.ChildDevice
 import com.krishna.kavach.family.data.DeviceMerge
+import com.krishna.kavach.family.data.MergeStep
 import com.krishna.kavach.family.data.FamilyRepo
 import com.krishna.kavach.family.data.PairingCode
 import com.krishna.kavach.family.data.SmsItem
@@ -39,7 +40,26 @@ class MainActivity : AppCompatActivity() {
     private var showThreads = true          // Conversations (default) vs All
     private var openThreadKey: String? = null
     private var restoredChildId: String? = null   // child shown before a rotation
-    private var mergeRetryAt = 0L                 // elapsedRealtime before which a failed merge is not retried
+    private val retryMerge = Runnable { if (!isDestroyed) maybeMergeDuplicates(devices) }
+
+    // Receives merge progress, including a merge started by this activity's previous instance.
+    private val mergeListener = object : FamilyRepo.MergeListener {
+        override fun onMergeStep(step: MergeStep) {
+            val name = devices.firstOrNull { it.childId == step.into }?.name ?: "the child phone"
+            showMergeStatus(getString(R.string.merge_running, name))
+        }
+
+        override fun onMergeDone(error: String?) {
+            if (error == null) {
+                showMergeStatus(null)
+                return
+            }
+            FamilyRepo.mergeRetryAt = SystemClock.elapsedRealtime() + MERGE_RETRY_MS
+            showMergeStatus(getString(R.string.merge_failed, error))
+            binding.root.removeCallbacks(retryMerge)
+            binding.root.postDelayed(retryMerge, MERGE_RETRY_MS + 500)
+        }
+    }
 
     // Back closes an open conversation before it leaves the app.
     private val closeThreadOnBack = object : OnBackPressedCallback(false) {
@@ -66,6 +86,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.smsList.layoutManager = LinearLayoutManager(this)
         binding.smsList.adapter = threadAdapter
+        FamilyRepo.mergeListener = mergeListener
         onBackPressedDispatcher.addCallback(this, closeThreadOnBack)
         binding.convoBack.setOnClickListener { closeThread() }
         binding.smsModeGroup.addOnButtonCheckedListener { _, id, checked ->
@@ -118,6 +139,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (FamilyRepo.mergeListener === mergeListener) FamilyRepo.mergeListener = null
         stopListeners()
         super.onDestroy()
     }
@@ -247,26 +269,17 @@ class MainActivity : AppCompatActivity() {
 
     /** The same phone paired again: move the old record's history into the newest one, delete the old. */
     private fun maybeMergeDuplicates(list: List<ChildDevice>) {
-        if (SystemClock.elapsedRealtime() < mergeRetryAt) return
+        val wait = FamilyRepo.mergeRetryAt - SystemClock.elapsedRealtime()
+        if (wait > 0) {
+            // Waiting after a failure (possibly from before a rotation): come back when the wait is over.
+            binding.root.removeCallbacks(retryMerge)
+            binding.root.postDelayed(retryMerge, wait + 500)
+            return
+        }
         val steps = DeviceMerge.plan(list)
         if (steps.isEmpty()) { showMergeStatus(null); return }
-        repo.runMerges(
-            steps,
-            onStep = { step ->
-                val name = list.firstOrNull { it.childId == step.into }?.name ?: "the child phone"
-                showMergeStatus(getString(R.string.merge_running, name))
-            },
-            onDone = { error ->
-                if (isDestroyed) return@runMerges
-                if (error == null) {
-                    showMergeStatus(null)
-                } else {
-                    mergeRetryAt = SystemClock.elapsedRealtime() + MERGE_RETRY_MS
-                    showMergeStatus(getString(R.string.merge_failed, error))
-                    binding.root.postDelayed({ if (!isDestroyed) maybeMergeDuplicates(devices) }, MERGE_RETRY_MS + 500)
-                }
-            }
-        )
+        // false = a merge is already running (maybe from before a rotation); its result reaches mergeListener.
+        repo.runMerges(steps)
     }
 
     private fun showMergeStatus(text: String?) {

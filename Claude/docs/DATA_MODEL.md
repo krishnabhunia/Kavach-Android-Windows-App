@@ -54,12 +54,21 @@ Pairing the same phone again (reinstall, cleared data) creates a new
 `devices/{childId}` record. Kavach Family and Kavach Desktop find duplicates
 automatically and merge them (`merge.js` / `DeviceMerge.kt`, same rules):
 
-1. Same `hwId` → every older record merges into the newest (`pairedAt`, else `lastSeen`).
-2. Records from before `hwId` existed merge only into the single same-`name`
-   phone that was paired after the old record last reported; anything
-   ambiguous is left alone.
+- Only records with the **same `hwId`** (Android ID — unchanged by a reinstall)
+  are one phone: every older record merges into the newest (`pairedAt`, else
+  `lastSeen`). Records without `hwId` (from before Kavach Kid 1.6.0) are never
+  merged automatically — a model-name match cannot prove it is the same phone.
 
-Merging copies `sms`, `calls`, `locations` page by page into the new record
-(same doc ids, `mergedFrom` = old childId, ids already present are skipped),
-deletes each copied page from the old record, then deletes the old record.
-It is safe to interrupt and re-run. `commands` are not moved.
+Merging:
+
+1. Re-read the target from the server; stop if it is gone or itself has `mergedInto`.
+2. Mark the source `mergedInto = <target>`.
+3. For `sms`, `calls`, `locations`, page by page: server read → skip ids already
+   in the target → copy with `mergedFrom = <source>` → re-check the target (as in 1)
+   → delete the copied page from the source.
+4. Delete the source record.
+
+If the target changes mid-way (another parent app is merging it into a newer
+pairing), the page is not deleted from the source, so no history is stranded;
+the next run copies it to the right record. Safe to interrupt and re-run.
+`commands` are not moved.
