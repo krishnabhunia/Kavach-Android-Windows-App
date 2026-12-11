@@ -7,6 +7,7 @@ const { app, BrowserWindow, ipcMain, Menu, session, shell } = require('electron'
 const fs = require('fs');
 const path = require('path');
 const { parseFirebaseConfig } = require('./shared/config.js');
+const updater = require('./updater.js');
 
 const CONFIG_FILE = 'firebase-config.json';
 // Written by 'Use a different Firebase project': skip config files outside the
@@ -133,6 +134,9 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('config:save', (_e, text) => saveConfig(text));
     ipcMain.handle('config:clear', () => clearConfig());
     ipcMain.handle('app:version', () => app.getVersion());
+    ipcMain.handle('update:check', () => updater.check());
+    ipcMain.handle('update:apply', (e) =>
+      updater.apply((text) => { if (!e.sender.isDestroyed()) e.sender.send('update:status', String(text)); }));
     createWindow();
   });
 

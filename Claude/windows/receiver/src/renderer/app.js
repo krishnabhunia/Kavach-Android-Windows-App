@@ -56,6 +56,7 @@ const LOCATE_HINT_AFTER_MS = 60_000;
 const MERGE_BATCH = 10;
 const MERGE_PAGE = 50;
 const MERGE_RETRY_MS = 30_000;
+const UPDATE_CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 
 const $ = (id) => document.getElementById(id);
 
@@ -154,6 +155,41 @@ function storeSet(key, value) {
   } catch (e) { log('localStorage', e); }
 }
 
+// ---------- updates ----------
+
+// Checks the public kavach-releases feed at start-up and every 6 hours. The
+// top-right "Update to x.y.z" button appears only when a newer version exists.
+function setupUpdates() {
+  if (!window.kavach.checkUpdate) return;
+  window.kavach.onUpdateStatus((text) => showUpdateStatus(text));
+  $('updateButton').addEventListener('click', async () => {
+    $('updateButton').disabled = true;
+    const r = await window.kavach.applyUpdate().catch((e) => ({ ok: false, error: String(e) }));
+    if (!r.ok) {
+      showUpdateStatus(r.error || 'Update failed.');
+      $('updateButton').disabled = false;
+    }
+  });
+  checkForUpdate();
+  setInterval(checkForUpdate, UPDATE_CHECK_EVERY_MS);
+}
+
+async function checkForUpdate() {
+  try {
+    const r = await window.kavach.checkUpdate();
+    if (r.error) log('Update check', r.error);
+    $('updateButton').textContent = r.available ? 'Update to v' + r.version : '';
+    show('updateButton', !!r.available);
+  } catch (e) {
+    log('Update check failed', e);
+  }
+}
+
+function showUpdateStatus(text) {
+  $('updateStatus').textContent = text;
+  show('updateStatus', !!text);
+}
+
 // ---------- start-up ----------
 
 async function start() {
@@ -162,6 +198,7 @@ async function start() {
   } catch (e) { log('version', e); }
 
   wireUi();
+  setupUpdates();
 
   let result;
   try {

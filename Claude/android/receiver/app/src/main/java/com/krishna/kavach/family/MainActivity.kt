@@ -1,12 +1,17 @@
 package com.krishna.kavach.family
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.ListenerRegistration
@@ -21,6 +26,7 @@ import com.krishna.kavach.family.ui.BubbleAdapter
 import com.krishna.kavach.family.ui.ConvoRow
 import com.krishna.kavach.family.ui.SmsAdapter
 import com.krishna.kavach.family.ui.ThreadAdapter
+import com.krishna.kavach.update.UpdatePanel
 
 /**
  * Kavach Family: sign in, pair a child, watch the child's SMS live, either as
@@ -39,6 +45,9 @@ class MainActivity : AppCompatActivity() {
     private var showThreads = true          // Conversations (default) vs All
     private var openThreadKey: String? = null
     private var restoredChildId: String? = null   // child shown before a rotation
+    private lateinit var updates: UpdatePanel
+    private val notificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private var mergeRetryAt = 0L                 // elapsedRealtime before which a failed merge is not retried
 
     // Back closes an open conversation before it leaves the app.
@@ -66,6 +75,11 @@ class MainActivity : AppCompatActivity() {
 
         binding.smsList.layoutManager = LinearLayoutManager(this)
         binding.smsList.adapter = threadAdapter
+        updates = UpdatePanel(this, binding.updatesContainer, APP_KEY, getString(R.string.app_name), collapsible = true)
+        // Lets the daily update check say when a new version is out (Android 13+ asks once).
+        if (savedInstanceState == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         onBackPressedDispatcher.addCallback(this, closeThreadOnBack)
         binding.convoBack.setOnClickListener { closeThread() }
         binding.smsModeGroup.addOnButtonCheckedListener { _, id, checked ->
@@ -100,6 +114,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         repo.addAuthListener(authListener)
+        updates.onStart()
     }
 
     override fun onStop() {
@@ -368,5 +383,6 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_OPEN_THREAD = "sms_open_thread"
         private const val KEY_CHILD = "selected_child"
         private const val MERGE_RETRY_MS = 30_000L
+        private const val APP_KEY = "KavachFamily"   // name in the update feed (latest.json)
     }
 }
