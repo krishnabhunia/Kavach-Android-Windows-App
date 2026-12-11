@@ -4,11 +4,13 @@ No Tailscale account, external requests or real phone data are used. This tests
 packaging, DPAPI, HTTP, encryption, persistence and revocation, not live TLS.
 """
 import base64
+from datetime import datetime, timedelta
 import json
 from pathlib import Path
 import secrets
 import tempfile
 import uuid
+from zoneinfo import ZoneInfo
 
 from PySide6.QtWidgets import QApplication
 import requests
@@ -26,6 +28,9 @@ def run(report: Path) -> int:
     temporary = None
     stage = "initialization"
     try:
+        stage = "bundled time-zone data"
+        assert datetime(2026, 1, 1, tzinfo=ZoneInfo("Asia/Kolkata")).utcoffset() == timedelta(hours=5, minutes=30)
+        result["timezone_data"] = True
         application = QApplication.instance() or QApplication([])
         temporary = tempfile.TemporaryDirectory(prefix="kavach-host-smoke-")
         directory = Path(temporary.name)
