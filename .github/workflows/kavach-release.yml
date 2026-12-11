@@ -149,13 +149,19 @@ jobs:
       - name: Verify and stage APK
         if: steps.present.outputs.ok == 'true'
         run: |
+          set -o pipefail
           VER=$(grep -E 'versionName *= *"' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          ls -la app/build/outputs/apk/release/
           APK=app/build/outputs/apk/release/app-release.apk
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          test -f "$APK" || { echo "::error::$APK was not produced"; exit 1; }
+          BT=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/*/ | sort -V | tail -1)
+          echo "build-tools: $BT"
           echo "--- aapt2 dump badging ---"
-          "$BT/aapt2" dump badging "$APK" | head -1
+          BADGING=$("$BT/aapt2" dump badging "$APK")
+          echo "$BADGING" | grep -E "^package:"
           echo "--- apksigner verify ---"
-          "$BT/apksigner" verify --print-certs "$APK" | grep -E "Signer #1 certificate (DN|SHA-256)"
+          CERTS=$("$BT/apksigner" verify --verbose --print-certs "$APK")
+          echo "$CERTS" | grep -iE "verified using|signer #1 certificate (dn|sha-256)" || echo "$CERTS"
           OUT="$GITHUB_WORKSPACE/stage"
           mkdir -p "$OUT/Android" "$OUT/_status"
           cp "$APK" "$OUT/Android/${{ matrix.app }}_${VER}.apk"
