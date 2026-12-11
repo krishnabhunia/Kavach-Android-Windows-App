@@ -100,8 +100,13 @@ async function apply(status) {
       app.exit(0);
     } else {
       status('Starting the installer…');
-      const child = spawn(dest, [], { detached: true, stdio: 'ignore' });
-      child.unref();
+      // Quit only once Windows has really started the installer (it can refuse,
+      // e.g. blocked by antivirus); a launch error is reported instead.
+      await new Promise((resolve, reject) => {
+        const child = spawn(dest, [], { detached: true, stdio: 'ignore' });
+        child.once('error', reject);
+        child.once('spawn', () => { child.unref(); resolve(); });
+      });
       setTimeout(() => app.quit(), 500);
     }
     return { ok: true };
