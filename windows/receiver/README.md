@@ -5,7 +5,7 @@ Parent app for Windows. Part of the **first release** together with Kavach Kid
 
 **Stack:** Electron · Firebase Web SDK (Auth, Firestore) · Leaflet + OpenStreetMap
 
-**App id:** `com.krishna.kavach.desktop` · **Version:** 1.0.0 · **Delivery:** portable `KavachDesktop_1.0.0.exe` (no installer)
+**App id:** `com.krishna.kavach.desktop` · **Version:** 1.0.1 · **Delivery:** portable `KavachDesktop_1.0.1.exe` (no installer)
 
 ## What 1.0.0 does
 
@@ -21,7 +21,7 @@ Parent app for Windows. Part of the **first release** together with Kavach Kid
 ## First run on a PC
 
 1. Firebase console → Project settings → Your apps → **Add app → Web**, then copy the `firebaseConfig` object.
-2. Start `KavachDesktop_1.0.0.exe` and paste the config (saved once per PC in the app's data folder).
+2. Start `KavachDesktop_1.0.1.exe` and paste the config (saved once per PC in the app's data folder).
    Alternative: put it as `firebase-config.json` next to the `.exe`.
 3. Sign in with the parent account (Authentication → **Email/Password** must be enabled).
 
