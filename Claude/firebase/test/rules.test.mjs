@@ -86,7 +86,7 @@ await t('parent deletes Locate requests and the record', (async () => {
   await assertSucceeds(deleteDoc(doc(parent(), 'devices/r')));
 })());
 await t('removed child can register again, unpaired', assertSucceeds(setDoc(doc(kidR, 'devices/r'), { deviceUid: 'kidR', hwId: 'HWR', name: 'Pixel' }, { merge: true })));
-await t('unpaired child's own writes are still accepted (no parent can read them)', assertSucceeds(setDoc(doc(kidR, 'devices/r/sms/z'), sms)));
+await t('an unpaired child may still write (no parent can read it)', assertSucceeds(setDoc(doc(kidR, 'devices/r/sms/z'), sms)));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 await env.cleanup();

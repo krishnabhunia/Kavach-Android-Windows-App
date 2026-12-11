@@ -92,6 +92,7 @@ async function listVersions() {
     const versions = parseReleases(await fetchJson(RELEASES_API));
     return { current, kind, versions };
   } catch (e) {
+    if (e && e.message === 'not published yet') return { current, kind, versions: [], error: 'No versions published yet.' };
     return { current, kind, versions: [], error: 'Could not list versions: ' + (e && e.message ? e.message : String(e)) };
   }
 }

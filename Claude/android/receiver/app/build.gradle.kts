@@ -1,3 +1,8 @@
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
 plugins {
     id("com.android.application")
     id("com.google.gms.google-services")
@@ -11,8 +16,8 @@ val kavachVersionCode: Int = kavachVersion.split(".").let { p ->
     p[0].toInt() * 1_000_000 + p[1].toInt() * 1_000 + (p.getOrNull(2)?.toInt() ?: 0)
 }
 
-val kavachReleaseDate: String = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"))
-    .format(java.time.format.DateTimeFormatter.ofPattern("dd-MMM-yyyy", java.util.Locale.ENGLISH))
+val kavachReleaseDate: String = LocalDate.now(ZoneId.of("Asia/Kolkata"))
+    .format(DateTimeFormatter.ofPattern("dd-MMM-yyyy", Locale.ENGLISH))
 
 android {
     namespace = "com.krishna.kavach.family"
