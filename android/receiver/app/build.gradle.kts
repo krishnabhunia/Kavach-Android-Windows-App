@@ -16,8 +16,25 @@ android {
         versionName = "1.0.0"
     }
 
+    // Release signing comes from the CI secrets (KAVACH_KEYSTORE_* environment
+    // variables set by the release workflow). Without them, e.g. a local
+    // Android Studio build, a release build falls back to the debug key so it
+    // still builds; the workflow reports which key signed each APK.
+    val releaseKeystore = System.getenv("KAVACH_KEYSTORE_PATH")
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv("KAVACH_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KAVACH_KEY_ALIAS")
+                keyPassword = System.getenv("KAVACH_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
