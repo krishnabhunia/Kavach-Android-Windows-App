@@ -93,7 +93,16 @@ service cloud.firestore {
                          // first-time pairing: owner not yet set, device binds it
                          (request.auth.uid == resource.data.deviceUid
                           && !("ownerUid" in resource.data)
+                          && request.resource.data.get("ownerUid", "") is string
+                          && request.resource.data.get("ownerUid", "") != ""
                           && request.resource.data.pairedAt == request.time)
+                         ||
+                         // before pairing the device may refresh its own fields
+                         // (FCM token, battery) but may not set an owner or pairedAt
+                         (request.auth.uid == resource.data.deviceUid
+                          && !("ownerUid" in resource.data)
+                          && !("ownerUid" in request.resource.data)
+                          && !("pairedAt" in request.resource.data))
                          ||
                          // ordinary update once paired: identities and pairedAt unchanged
                          (("ownerUid" in resource.data)

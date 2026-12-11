@@ -54,6 +54,8 @@ await env.clearFirestore();
 const kid = env.authenticatedContext('kidX').firestore();
 await t('child creates its record without pairedAt', assertSucceeds(setDoc(doc(kid, 'devices/x'), { deviceUid: 'kidX', name: 'X', hwId: 'HWX' })));
 await t('child cannot create a record with its own pairedAt', assertFails(setDoc(doc(env.authenticatedContext('kidY').firestore(), 'devices/y'), { deviceUid: 'kidY', pairedAt: Timestamp.fromMillis(9e12) })));
+await t('unpaired child may update its token and battery', assertSucceeds(setDoc(doc(kid, 'devices/x'), { fcmToken: 'tok', battery: 80 }, { merge: true })));
+await t('unpaired child cannot set pairedAt without an owner', assertFails(setDoc(doc(kid, 'devices/x'), { pairedAt: serverTimestamp() }, { merge: true })));
 await t('pairing with a client-chosen pairedAt is refused', assertFails(setDoc(doc(kid, 'devices/x'), { ownerUid: 'parent', pairedAt: Timestamp.fromMillis(9e12) }, { merge: true })));
 await t('pairing with the server time is allowed', assertSucceeds(setDoc(doc(kid, 'devices/x'), { ownerUid: 'parent', pairedAt: serverTimestamp() }, { merge: true })));
 await t('child cannot move pairedAt later', assertFails(setDoc(doc(kid, 'devices/x'), { pairedAt: Timestamp.fromMillis(9e12) }, { merge: true })));
