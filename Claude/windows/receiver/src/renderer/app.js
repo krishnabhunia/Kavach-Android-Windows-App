@@ -77,6 +77,7 @@ const state = {
   smsMessages: [],      // latest SMS snapshot, newest first
   smsMode: 'threads',   // 'threads' (Conversations) or 'all'
   openThread: null,     // key of the conversation shown on the right
+  convoScrollPending: false, // scroll to the newest message once the SMS tab is visible
   merge: { running: false, gen: 0, retryAt: 0 }
 };
 
@@ -664,7 +665,11 @@ function renderConversation(thread) {
   body.replaceChildren(...nodes);
   body.dataset.key = thread.key;
   // Open at the newest message; keep the reader's place if they scrolled up.
-  if (!sameThread || atBottom) body.scrollTop = body.scrollHeight;
+  // A hidden SMS tab has no layout (scrollHeight 0), so scroll when it is shown.
+  if (!sameThread || atBottom || state.convoScrollPending) {
+    if ($('panel-sms').hidden) state.convoScrollPending = true;
+    else { body.scrollTop = body.scrollHeight; state.convoScrollPending = false; }
+  }
 }
 
 function renderCalls(snap) {
@@ -784,6 +789,11 @@ function renderLocateHint() {
 function selectTab(name) {
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
   ['sms', 'calls', 'location'].forEach((p) => show('panel-' + p, p === name));
+  if (name === 'sms' && state.convoScrollPending) {
+    const body = $('convoBody');
+    body.scrollTop = body.scrollHeight;
+    state.convoScrollPending = false;
+  }
   if (name === 'location') {
     ensureMap();
     state.map.invalidateSize();
