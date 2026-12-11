@@ -12,7 +12,7 @@ never clash. This workflow is scoped to `Claude/**` and uses namespaced tags.
 | 2 | Push / merge to `main` | Artifact `Kavach_Claude_<VERSION>` and GitHub Release `claude-v<VERSION>` (only when releasable) |
 | 3 | Manual (Actions → Run workflow) | Beta build |
 
-**One version for every app.** `Claude/VERSION` (now **1.10.0**) is the only
+**One version for every app.** `Claude/VERSION` (now **1.10.1**) is the only
 version. Kavach Kid, Kavach Family and Kavach Desktop all build with it: Gradle
 reads it for `versionName` / `versionCode` (x×1,000,000 + y×1,000 + z), and
 `npm run sync-version` (run by every Desktop build) copies it into
