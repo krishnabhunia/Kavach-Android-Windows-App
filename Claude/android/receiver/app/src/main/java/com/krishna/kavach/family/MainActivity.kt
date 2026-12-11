@@ -1,6 +1,7 @@
 package com.krishna.kavach.family
 
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
@@ -10,6 +11,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.ListenerRegistration
 import com.krishna.kavach.family.data.ChildDevice
+import com.krishna.kavach.family.data.DeviceMerge
 import com.krishna.kavach.family.data.FamilyRepo
 import com.krishna.kavach.family.data.PairingCode
 import com.krishna.kavach.family.data.SmsItem
@@ -37,6 +39,7 @@ class MainActivity : AppCompatActivity() {
     private var showThreads = true          // Conversations (default) vs All
     private var openThreadKey: String? = null
     private var restoredChildId: String? = null   // child shown before a rotation
+    private var mergeRetryAt = 0L                 // elapsedRealtime before which a failed merge is not retried
 
     // Back closes an open conversation before it leaves the app.
     private val closeThreadOnBack = object : OnBackPressedCallback(false) {
@@ -190,6 +193,7 @@ class MainActivity : AppCompatActivity() {
             binding.pairCode.text = getString(R.string.pair_done)
         }
         devices = list
+        maybeMergeDuplicates(list)
         binding.deviceSpinner.adapter = ArrayAdapter(
             this, android.R.layout.simple_spinner_dropdown_item, list.map { it.name }
         )
@@ -237,6 +241,37 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         )
+    }
+
+    // --- Duplicate pairing merge ---
+
+    /** The same phone paired again: move the old record's history into the newest one, delete the old. */
+    private fun maybeMergeDuplicates(list: List<ChildDevice>) {
+        if (SystemClock.elapsedRealtime() < mergeRetryAt) return
+        val steps = DeviceMerge.plan(list)
+        if (steps.isEmpty()) { showMergeStatus(null); return }
+        repo.runMerges(
+            steps,
+            onStep = { step ->
+                val name = list.firstOrNull { it.childId == step.into }?.name ?: "the child phone"
+                showMergeStatus(getString(R.string.merge_running, name))
+            },
+            onDone = { error ->
+                if (isDestroyed) return@runMerges
+                if (error == null) {
+                    showMergeStatus(null)
+                } else {
+                    mergeRetryAt = SystemClock.elapsedRealtime() + MERGE_RETRY_MS
+                    showMergeStatus(getString(R.string.merge_failed, error))
+                    binding.root.postDelayed({ if (!isDestroyed) maybeMergeDuplicates(devices) }, MERGE_RETRY_MS + 500)
+                }
+            }
+        )
+    }
+
+    private fun showMergeStatus(text: String?) {
+        binding.mergeStatus.text = text.orEmpty()
+        binding.mergeStatus.visibility = if (text == null) View.GONE else View.VISIBLE
     }
 
     // --- SMS feed ---
@@ -332,5 +367,6 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_SHOW_THREADS = "sms_show_threads"
         private const val KEY_OPEN_THREAD = "sms_open_thread"
         private const val KEY_CHILD = "selected_child"
+        private const val MERGE_RETRY_MS = 30_000L
     }
 }

@@ -7,7 +7,7 @@ device record keyed by `childId`.
 
 | Path | Fields | Written by | Read by |
 |------|--------|-----------|---------|
-| `devices/{childId}` | `name`, `ownerUid`, `deviceUid`, `fcmToken`, `lastSeen`, `battery` | Child + Parent | Parent |
+| `devices/{childId}` | `name`, `ownerUid`, `deviceUid`, `hwId` (Android ID), `pairedAt`, `fcmToken`, `lastSeen`, `battery` | Child + Parent | Parent |
 | `devices/{childId}/sms/{id}` | `address`, `body`, `type` (in/out), `ts` | Child | Parent |
 | `devices/{childId}/calls/{id}` | `number`, `type` (in/out/missed), `duration`, `ts` | Child | Parent |
 | `devices/{childId}/locations/{id}` | `lat`, `lng`, `accuracy`, `ts` | Child | Parent |
@@ -47,3 +47,19 @@ A parent generates a pairing code; the child enters it once. This binds
 `devices/{childId}.ownerUid` to the parent account and
 `devices/{childId}.deviceUid` to the child device's auth uid. From then on the
 security rules (see [`SECURITY.md`](SECURITY.md)) enforce the relationship.
+
+## Duplicate pairing merge
+
+Pairing the same phone again (reinstall, cleared data) creates a new
+`devices/{childId}` record. Kavach Family and Kavach Desktop find duplicates
+automatically and merge them (`merge.js` / `DeviceMerge.kt`, same rules):
+
+1. Same `hwId` → every older record merges into the newest (`pairedAt`, else `lastSeen`).
+2. Records from before `hwId` existed merge only into the single same-`name`
+   phone that was paired after the old record last reported; anything
+   ambiguous is left alone.
+
+Merging copies `sms`, `calls`, `locations` page by page into the new record
+(same doc ids, `mergedFrom` = old childId, ids already present are skipped),
+deletes each copied page from the old record, then deletes the old record.
+It is safe to interrupt and re-run. `commands` are not moved.

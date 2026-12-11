@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Kavach Firestore security rules (v1).
+// Kavach Firestore security rules (v2: duplicate-pairing merge).
 //
 // Model:
 //   devices/{childId} is one paired child device. The doc records:
@@ -31,6 +31,16 @@ service cloud.firestore {
 
     function isDevice(childId) {
       return isSignedIn() && request.auth.uid == deviceData(childId).deviceUid;
+    }
+
+    // A parent copying a re-paired phone's history from its old record into
+    // the new one: the copy must name its source record, and the parent must
+    // own both records.
+    function isMergeCopy(childId) {
+      return isOwner(childId)
+             && request.resource.data.mergedFrom is string
+             && request.resource.data.mergedFrom != childId
+             && isOwner(request.resource.data.mergedFrom);
     }
 
     // --- Device record ---
@@ -70,7 +80,8 @@ service cloud.firestore {
       // --- Telemetry: sms, calls, locations (NOT commands) ---
       match /{coll}/{docId} {
         allow read: if isOwner(childId);
-        allow create, update: if coll != 'commands' && isDevice(childId);
+        allow create: if coll != 'commands' && (isDevice(childId) || isMergeCopy(childId));
+        allow update: if coll != 'commands' && isDevice(childId);
         // The owning parent may delete telemetry, so a re-paired phone's old
         // records can be merged into the new device and the old ones removed.
         allow delete: if coll != 'commands' && isOwner(childId);

@@ -15,6 +15,7 @@ Parent app for Windows. Part of the **first release** together with Kavach Kid
 | 2 | Pairing code (6 characters, no look-alikes), retired once a child pairs | `pairingCodes/{code}` |
 | 3 | Child picker, battery level / charging, last seen | `devices/{childId}` |
 | 4 | Live SMS: **Conversations** (contacts on the left, chat bubbles on the right; received left, sent right) or **All messages** feed | `devices/{childId}/sms` |
+| 4a | Duplicate pairing merge: the same phone paired again → old entry's history moves into the new one, old entry deleted (automatic) | `devices/{childId}` |
 | 5 | Live call log (type, number, duration, time) | `devices/{childId}/calls` |
 | 6 | Locate now + map (latest fix with accuracy circle, last 20 fixes) | `devices/{childId}/commands`, `locations` |
 

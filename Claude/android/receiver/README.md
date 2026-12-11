@@ -15,6 +15,7 @@ button. Built in slices; **slice 1 (1.0.0) is the SMS feed only**.
 | 2 | Pairing | Generates a 6-character code at `pairingCodes/{code}`; retired once a child pairs | 1.0.0 |
 | 3 | SMS feed | Live list from `devices/{childId}/sms`, newest first, per selected child | 1.0.0 |
 | 4 | SMS conversations | Default **Conversations** view: one row per contact; tap for chat bubbles (received left, sent right); **All** shows the flat feed | 1.7.0 |
+| 5 | Duplicate pairing merge | Same phone paired again → the old entry's SMS, calls and locations move into the new one and the old entry is deleted, automatically | 1.9.0 |
 | 4 | Calls + battery | Live call log and battery/charging | Later |
 | 5 | Map + Locate now | `commands` doc → returned fix on a map | Later |
 | 6 | FCM | Instant pushes | Later |

@@ -1,18 +1,38 @@
 package com.krishna.kavach.family.data
 
 import android.app.Activity
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.WriteBatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
-/** A paired child device owned by the signed-in parent. */
-data class ChildDevice(val childId: String, val name: String)
+/**
+ * A paired child device owned by the signed-in parent. hwId (Android ID),
+ * pairedAt and lastSeen (epoch millis) let duplicate pairings be recognised.
+ */
+data class ChildDevice(
+    val childId: String,
+    val name: String,
+    val hwId: String? = null,
+    val pairedAt: Long? = null,
+    val lastSeen: Long? = null
+)
 
 /**
  * Firebase Auth + Firestore for the Kavach Family parent app (SMS slice).
@@ -89,7 +109,13 @@ class FamilyRepo {
                     return@addSnapshotListener
                 }
                 val list = snap?.documents.orEmpty().map { d ->
-                    ChildDevice(d.id, d.getString("name") ?: d.id.take(8))
+                    ChildDevice(
+                        childId = d.id,
+                        name = d.getString("name") ?: d.id.take(8),
+                        hwId = d.getString("hwId"),
+                        pairedAt = d.getTimestamp("pairedAt")?.toDate()?.time,
+                        lastSeen = d.getTimestamp("lastSeen")?.toDate()?.time
+                    )
                 }.sortedBy { it.name }
                 onDevices(list)
             }
@@ -117,6 +143,75 @@ class FamilyRepo {
                 onSms(items)
             }
 
+    // --- Duplicate pairing merge ---
+
+    /**
+     * Moves each [MergeStep.from] record's sms/calls/locations into [MergeStep.into]
+     * page by page (server reads only; ids already present are skipped; copies
+     * carry mergedFrom), deletes each copied page, then deletes the old record.
+     * Runs on a background thread; at most one merge runs per app process.
+     * Safe to interrupt and re-run. Callbacks arrive on the main thread.
+     */
+    fun runMerges(
+        steps: List<MergeStep>,
+        onStep: (MergeStep) -> Unit,
+        onDone: (error: String?) -> Unit
+    ): Boolean {
+        val owner = uid() ?: return false
+        if (steps.isEmpty() || !MERGE_RUNNING.compareAndSet(false, true)) return false
+        val main = Handler(Looper.getMainLooper())
+        val alive = { auth.currentUser?.uid == owner }
+        MERGE_EXECUTOR.execute {
+            var error: String? = null
+            try {
+                for (step in steps) {
+                    if (!alive()) break
+                    main.post { onStep(step) }
+                    mergeOne(step, alive)
+                }
+            } catch (e: Exception) {
+                error = describe("Merging an older pairing", (e.cause as? Exception) ?: e)
+            } finally {
+                MERGE_RUNNING.set(false)
+                main.post { onDone(error) }
+            }
+        }
+        return true
+    }
+
+    private fun <T> await(task: Task<T>): T = Tasks.await(task, MERGE_TIMEOUT_S, TimeUnit.SECONDS)
+
+    private fun mergeOne(step: MergeStep, alive: () -> Boolean) {
+        val devices = db.collection("devices")
+        for (coll in DeviceMerge.COLLECTIONS) {
+            val src = devices.document(step.from).collection(coll)
+            val dst = devices.document(step.into).collection(coll)
+            while (alive()) {
+                val page = await(src.orderBy(FieldPath.documentId()).limit(MERGE_PAGE).get(Source.SERVER)).documents
+                if (page.isEmpty()) break
+                val present = HashSet<String>()
+                page.map { it.id }.chunked(30).forEach { chunk ->
+                    await(dst.whereIn(FieldPath.documentId(), chunk).get(Source.SERVER)).documents.forEach { present += it.id }
+                }
+                val copies = page.filter { it.id !in present }
+                commitInBatches(copies) { b, d ->
+                    b.set(dst.document(d.id), (d.data ?: emptyMap()) + ("mergedFrom" to step.from))
+                }
+                commitInBatches(page) { b, d -> b.delete(d.reference) }
+            }
+        }
+        if (alive()) await(devices.document(step.from).delete())
+    }
+
+    // Firestore rules allow 20 document lookups per batch and the merge-copy rule
+    // needs 2 per write, so batches hold at most MERGE_BATCH writes.
+    private fun commitInBatches(docs: List<DocumentSnapshot>, add: (WriteBatch, DocumentSnapshot) -> Unit) {
+        val commits = docs.chunked(MERGE_BATCH).map { chunk ->
+            db.batch().also { b -> chunk.forEach { add(b, it) } }.commit()
+        }
+        if (commits.isNotEmpty()) await(Tasks.whenAll(commits))
+    }
+
     private fun describe(what: String, e: Exception): String {
         Log.e(TAG, "$what failed", e)
         val reason = when {
@@ -134,5 +229,10 @@ class FamilyRepo {
         private const val TAG = "KavachFamily"
         const val MAX_CODE_ATTEMPTS = 3
         const val SMS_LIMIT = 500L
+        private const val MERGE_PAGE = 50L
+        private const val MERGE_BATCH = 10
+        private const val MERGE_TIMEOUT_S = 60L
+        private val MERGE_RUNNING = AtomicBoolean(false)
+        private val MERGE_EXECUTOR = Executors.newSingleThreadExecutor()
     }
 }

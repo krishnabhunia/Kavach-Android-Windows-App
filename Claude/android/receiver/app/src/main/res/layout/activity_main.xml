@@ -117,6 +117,14 @@
             android:textSize="16sp"
             android:visibility="gone" />
 
+        <TextView
+            android:id="@+id/mergeStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:textColor="@color/kavach_muted"
+            android:visibility="gone" />
+
         <LinearLayout
             android:id="@+id/deviceRow"
             android:layout_width="match_parent"
