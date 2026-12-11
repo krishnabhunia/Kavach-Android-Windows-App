@@ -149,7 +149,8 @@ class FamilyRepo {
     /** Progress of a running merge. Lifecycle-independent: whichever activity is current receives it. */
     interface MergeListener {
         fun onMergeStep(step: MergeStep)
-        fun onMergeDone(error: String?)
+        /** [merged] = how many old records were actually merged (0 when they were already gone). */
+        fun onMergeDone(error: String?, merged: Int)
     }
 
     /**
@@ -168,17 +169,19 @@ class FamilyRepo {
         val alive = { auth.currentUser?.uid == owner }
         MERGE_EXECUTOR.execute {
             var error: String? = null
+            var merged = 0
             try {
                 for (step in steps) {
                     if (!alive()) break
                     main.post { mergeListener?.onMergeStep(step) }
-                    mergeOne(step, alive)
+                    if (mergeOne(step, alive)) merged++
                 }
             } catch (e: Exception) {
                 error = describe("Merging an older pairing", (e.cause as? Exception) ?: e)
             } finally {
                 MERGE_RUNNING.set(false)
-                main.post { mergeListener?.onMergeDone(error) }
+                val done = merged
+                main.post { mergeListener?.onMergeDone(error, done) }
             }
         }
         return true
@@ -199,8 +202,18 @@ class FamilyRepo {
         }
     }
 
-    private fun mergeOne(step: MergeStep, alive: () -> Boolean) {
+    /** Returns false when there was nothing to do (the old record is already gone). */
+    private fun mergeOne(step: MergeStep, alive: () -> Boolean): Boolean {
         val devices = db.collection("devices")
+        val source = try {
+            await(devices.document(step.from).get(Source.SERVER))
+        } catch (e: java.util.concurrent.ExecutionException) {
+            // The read rule checks the record's own ownerUid, so a deleted record reads as permission-denied.
+            val fe = e.cause as? FirebaseFirestoreException
+            if (fe?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) return false
+            throw e
+        }
+        if (!source.exists()) return false
         assertTargetStays(step.into)
         await(devices.document(step.from).set(mapOf("mergedInto" to step.into), SetOptions.merge()))
         for (coll in DeviceMerge.COLLECTIONS) {
@@ -221,7 +234,9 @@ class FamilyRepo {
                 commitInBatches(page) { b, d -> b.delete(d.reference) }
             }
         }
-        if (alive()) await(devices.document(step.from).delete())
+        if (!alive()) return false
+        await(devices.document(step.from).delete())
+        return true
     }
 
     // Firestore rules allow 20 document lookups per batch and the merge-copy rule

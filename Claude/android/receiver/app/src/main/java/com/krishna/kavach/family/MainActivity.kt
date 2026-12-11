@@ -49,9 +49,12 @@ class MainActivity : AppCompatActivity() {
             showMergeStatus(getString(R.string.merge_running, name))
         }
 
-        override fun onMergeDone(error: String?) {
+        override fun onMergeDone(error: String?, merged: Int) {
             if (error == null) {
                 showMergeStatus(null)
+                // Pairings that arrived while the merge ran were skipped: plan again (only after
+                // real work, so a stale list whose old record is already gone cannot loop).
+                if (merged > 0 && !isDestroyed) maybeMergeDuplicates(devices)
                 return
             }
             FamilyRepo.mergeRetryAt = SystemClock.elapsedRealtime() + MERGE_RETRY_MS
