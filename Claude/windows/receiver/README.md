@@ -14,7 +14,7 @@ Parent app for Windows. Part of the **first release** together with Kavach Kid
 | 1 | Email + password sign-in (same parent account as the phone apps) | Firebase Auth |
 | 2 | Pairing code (6 characters, no look-alikes), retired once a child pairs | `pairingCodes/{code}` |
 | 3 | Child picker, battery level / charging, last seen | `devices/{childId}` |
-| 4 | Live SMS feed, newest first | `devices/{childId}/sms` |
+| 4 | Live SMS: **Conversations** (contacts on the left, chat bubbles on the right; received left, sent right) or **All messages** feed | `devices/{childId}/sms` |
 | 5 | Live call log (type, number, duration, time) | `devices/{childId}/calls` |
 | 6 | Locate now + map (latest fix with accuracy circle, last 20 fixes) | `devices/{childId}/commands`, `locations` |
 

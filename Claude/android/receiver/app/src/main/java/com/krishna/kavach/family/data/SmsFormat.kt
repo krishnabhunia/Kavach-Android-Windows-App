@@ -34,4 +34,12 @@ object SmsFormat {
         fmt.timeZone = zone
         return fmt.format(Date(ts))
     }
+
+    /** Day separator in a conversation: "11 Dec 2026"; "Today" while the server timestamp is pending. */
+    fun day(ts: Long?, zone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault()): String {
+        if (ts == null) return "Today"
+        val fmt = SimpleDateFormat("d MMM yyyy", locale)
+        fmt.timeZone = zone
+        return fmt.format(Date(ts))
+    }
 }

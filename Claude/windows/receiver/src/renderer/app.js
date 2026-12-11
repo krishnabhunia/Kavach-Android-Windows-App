@@ -31,6 +31,8 @@ import {
 import {
   generatePairingCode,
   smsDirection,
+  groupThreads,
+  threadSnippet,
   callLabel,
   counterpart,
   callDuration,
@@ -40,7 +42,7 @@ import {
   locateStatus
 } from '../shared/format.js';
 
-const SMS_LIMIT = 200;
+const SMS_LIMIT = 500;
 const CALL_LIMIT = 200;
 const LOCATION_LIMIT = 20;
 const MAX_CODE_ATTEMPTS = 3;
@@ -61,7 +63,10 @@ const state = {
   mapLayer: null,
   lastLatestKey: null,
   locateRequestedAt: null,
-  locateGen: 0
+  locateGen: 0,
+  smsMessages: [],      // latest SMS snapshot, newest first
+  smsMode: 'threads',   // 'threads' (Conversations) or 'all'
+  openThread: null      // key of the conversation shown on the right
 };
 
 // ---------- small helpers ----------
@@ -212,6 +217,8 @@ function wireUi() {
   $('pairButton').addEventListener('click', () => newPairingCode(1));
   $('deviceSelect').addEventListener('change', (e) => selectChild(e.target.value));
   $('locateButton').addEventListener('click', locateNow);
+  $('smsModeThreads').addEventListener('click', () => setSmsMode('threads'));
+  $('smsModeAll').addEventListener('click', () => setSmsMode('all'));
 
   document.querySelectorAll('.tab').forEach((tab) => {
     tab.addEventListener('click', () => selectTab(tab.dataset.tab));
@@ -392,6 +399,14 @@ async function newPairingCode(attempt) {
 
 function clearFeeds() {
   $('smsList').replaceChildren();
+  $('threadList').replaceChildren();
+  $('convoBody').replaceChildren();
+  $('convoHead').textContent = '';
+  state.smsMessages = [];
+  state.openThread = null;
+  delete $('convoBody').dataset.key;
+  show('smsThreadsView', false);
+  show('smsList', false);
   $('callsBody').replaceChildren();
   $('smsEmpty').textContent = '';
   $('callsEmpty').textContent = '';
@@ -434,21 +449,96 @@ function selectChild(childId) {
 }
 
 function renderSms(snap) {
-  const items = snap.docs.map((d) => {
+  state.smsMessages = snap.docs.map((d) => {
     const s = d.data();
-    const type = s.type || '';
+    return { id: d.id, address: s.address || '', body: s.body || '', type: s.type || '', ts: tsMillis(s.ts) };
+  });
+  $('smsEmpty').textContent = state.smsMessages.length
+    ? ''
+    : 'No SMS yet. New messages on the child\'s phone appear here.';
+  renderSmsViews();
+}
+
+function setSmsMode(mode) {
+  state.smsMode = mode;
+  $('smsModeThreads').classList.toggle('active', mode === 'threads');
+  $('smsModeAll').classList.toggle('active', mode === 'all');
+  renderSmsViews();
+}
+
+function renderSmsViews() {
+  const has = state.smsMessages.length > 0;
+  show('smsThreadsView', has && state.smsMode === 'threads');
+  show('smsList', has && state.smsMode === 'all');
+  if (state.smsMode === 'threads') renderThreads();
+  else renderFlatSms();
+}
+
+function renderFlatSms() {
+  const items = state.smsMessages.map((m) => {
     const li = el('li');
     const head = el('div', 'head');
     head.append(
-      el('span', 'dir ' + (type === 'out' ? 'out' : 'in'), smsDirection(type)),
-      el('span', 'addr', counterpart(s.address)),
-      el('span', 'time', formatTime(tsMillis(s.ts)))
+      el('span', 'dir ' + (m.type === 'out' ? 'out' : 'in'), smsDirection(m.type)),
+      el('span', 'addr', counterpart(m.address)),
+      el('span', 'time', formatTime(m.ts))
     );
-    li.append(head, el('div', 'body', s.body || ''));
+    li.append(head, el('div', 'body', m.body));
     return li;
   });
   $('smsList').replaceChildren(...items);
-  $('smsEmpty').textContent = items.length ? '' : 'No SMS yet. New messages on the child\'s phone appear here.';
+}
+
+function renderThreads() {
+  const threads = groupThreads(state.smsMessages);
+  if (!threads.some((t) => t.key === state.openThread)) {
+    state.openThread = threads.length ? threads[0].key : null;
+  }
+  const rows = threads.map((t) => {
+    const li = el('li', t.key === state.openThread ? 'active' : null);
+    const head = el('div', 't-head');
+    head.append(
+      el('span', 't-addr', t.address),
+      el('span', 't-count', String(t.count)),
+      el('span', 't-time', formatTime(t.lastTs))
+    );
+    li.append(head, el('div', 't-snip', threadSnippet(t.last)));
+    li.title = t.address;
+    li.addEventListener('click', () => { state.openThread = t.key; renderThreads(); });
+    return li;
+  });
+  $('threadList').replaceChildren(...rows);
+  renderConversation(threads.find((t) => t.key === state.openThread) || null);
+}
+
+function dayLabel(ms) {
+  if (ms === null || ms === undefined) return 'Today';
+  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(ms));
+}
+
+function renderConversation(thread) {
+  const body = $('convoBody');
+  if (!thread) {
+    $('convoHead').textContent = '';
+    body.replaceChildren();
+    return;
+  }
+  const sameThread = body.dataset.key === thread.key;
+  const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
+  $('convoHead').textContent = thread.address + ' · ' + thread.count + (thread.count === 1 ? ' message' : ' messages');
+  const nodes = [];
+  let lastDay = null;
+  for (const m of thread.messages) {
+    const day = dayLabel(m.ts);
+    if (day !== lastDay) { nodes.push(el('div', 'day-sep', day)); lastDay = day; }
+    const b = el('div', 'bubble ' + (m.type === 'out' ? 'out' : 'in'), m.body);
+    b.append(el('span', 'b-time', (m.type === 'out' ? 'Sent · ' : 'Received · ') + formatTime(m.ts)));
+    nodes.push(b);
+  }
+  body.replaceChildren(...nodes);
+  body.dataset.key = thread.key;
+  // Open at the newest message; keep the reader's place if they scrolled up.
+  if (!sameThread || atBottom) body.scrollTop = body.scrollHeight;
 }
 
 function renderCalls(snap) {

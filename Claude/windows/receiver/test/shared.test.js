@@ -87,3 +87,39 @@ test('firebase config: JSON, missing keys, junk, placeholder', () => {
   assert.ok(!parseFirebaseConfig('[1,2]').ok);
   assert.ok(!parseFirebaseConfig('{"apiKey":"AIzaSyDUMMY_PLACEHOLDER","authDomain":"d","projectId":"p","appId":"a"}').ok);
 });
+
+test('thread key groups the same contact however it is written', () => {
+  assert.equal(f.threadKey('+91 98000 00000'), f.threadKey('09800000000'));
+  assert.equal(f.threadKey('+919800000000'), 'n:9800000000');
+  assert.equal(f.threadKey('VM-HDFCBK'), f.threadKey('AX-HDFCBK-S'));
+  assert.equal(f.threadKey('HDFCBK'), 's:hdfcbk');
+  assert.equal(f.threadKey(''), 'unknown');
+  assert.equal(f.threadKey(null), 'unknown');
+  assert.notEqual(f.threadKey('12345'), f.threadKey('54321'));
+});
+
+test('groupThreads: newest thread first, messages oldest first, pending counts as newest', () => {
+  const msgs = [
+    { id: 'a', address: '+919800000000', body: 'hi', type: 'in', ts: 1000 },
+    { id: 'b', address: '09800000000', body: 'hello', type: 'out', ts: 3000 },
+    { id: 'c', address: 'VM-HDFCBK', body: 'OTP 1', type: 'in', ts: 2000 },
+    { id: 'd', address: 'AX-HDFCBK', body: 'OTP 2', type: 'in', ts: null }
+  ];
+  const t = f.groupThreads(msgs);
+  assert.equal(t.length, 2);
+  assert.equal(t[0].key, 's:hdfcbk');
+  assert.equal(t[0].count, 2);
+  assert.deepEqual(t[0].messages.map((m) => m.id), ['c', 'd']);
+  assert.equal(t[0].address, 'AX-HDFCBK');
+  assert.equal(t[1].key, 'n:9800000000');
+  assert.deepEqual(t[1].messages.map((m) => m.id), ['a', 'b']);
+  assert.equal(t[1].lastTs, 3000);
+  assert.deepEqual(f.groupThreads([]), []);
+});
+
+test('threadSnippet', () => {
+  assert.equal(f.threadSnippet({ body: 'a\n b', type: 'in' }), 'a b');
+  assert.equal(f.threadSnippet({ body: 'ok', type: 'out' }), 'Sent: ok');
+  assert.equal(f.threadSnippet({ body: 'x'.repeat(80), type: 'in' }, 10), 'xxxxxxxxx…');
+  assert.equal(f.threadSnippet(null), '');
+});
