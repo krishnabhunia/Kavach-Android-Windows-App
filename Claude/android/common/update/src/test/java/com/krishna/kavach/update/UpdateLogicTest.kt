@@ -42,4 +42,22 @@ class UpdateLogicTest {
         assertNull(UpdateManifest.parse(feed(version = "latest"), "KavachKid"))
         assertNull(UpdateManifest.parse("not json", "KavachKid"))
     }
+
+    @Test
+    fun releases_onlyPublishedClaudeTags_newestFirst() {
+        val json = """[
+          {"tag_name":"claude-v1.10.0","published_at":"2026-12-11T10:00:00Z"},
+          {"tag_name":"claude-v1.11.0","published_at":"2026-12-12T10:00:00Z"},
+          {"tag_name":"claude-v1.9.0","draft":true},
+          {"tag_name":"v2.0.0"},
+          {"tag_name":"claude-v1.10.1"}
+        ]"""
+        val list = UpdateManifest.parseReleases(json)
+        assertEquals(listOf("1.11.0", "1.10.1", "1.10.0"), list.map { it.version })
+        assertEquals("2026-12-12T10:00:00Z", list[0].publishedAt)
+        assertNull(list[1].publishedAt)
+        assertTrue(UpdateManifest.parseReleases("{}").isEmpty())
+        assertTrue(UpdateManifest.parseReleases("junk").isEmpty())
+        assertEquals(UpdateManifest.ASSET_PREFIX + "claude-v1.10.0/latest.json", UpdateManifest.tagFeedUrl("claude-v1.10.0"))
+    }
 }

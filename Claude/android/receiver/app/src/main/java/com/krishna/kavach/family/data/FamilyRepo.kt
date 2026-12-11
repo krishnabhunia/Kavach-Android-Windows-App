@@ -7,12 +7,10 @@ import android.util.Log
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseNetworkException
-import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
@@ -32,8 +30,18 @@ data class ChildDevice(
     val name: String,
     val hwId: String? = null,
     val pairedAt: Long? = null,
-    val lastSeen: Long? = null
+    val lastSeen: Long? = null,
+    /** The phone's model as Kavach Kid reports it (name is the parent's rename, if any). */
+    val model: String = name,
+    val batteryLevel: Int? = null,
+    val charging: Boolean = false
 )
+
+/** One call-log entry. */
+data class CallItem(val id: String, val number: String, val type: String, val duration: Long, val ts: Long?)
+
+/** One location fix. */
+data class LocationFix(val id: String, val lat: Double, val lng: Double, val accuracy: Double?, val ts: Long?, val fixAgeSec: Long?)
 
 /**
  * Firebase Auth + Firestore for the Kavach Family parent app (SMS slice).
@@ -42,10 +50,10 @@ data class ChildDevice(
  * pairing writes onto the child's devices/{childId} record; the Firestore rules
  * only let that ownerUid read the device and its sms subcollection.
  */
-class FamilyRepo {
+class FamilyRepo(val accountKey: String) {
 
-    private val auth get() = FirebaseAuth.getInstance()
-    private val db get() = FirebaseFirestore.getInstance()
+    private val auth get() = Accounts.auth(accountKey)
+    private val db get() = Accounts.db(accountKey)
 
     fun uid(): String? = auth.currentUser?.uid
     fun email(): String? = auth.currentUser?.email
@@ -65,10 +73,12 @@ class FamilyRepo {
             .addOnFailureListener(activity) { e -> onError(describe("Create account", e)) }
     }
 
-    fun signOut() = auth.signOut()
+    fun sendPasswordReset(email: String, onOk: () -> Unit, onError: (String) -> Unit) {
+        auth.sendPasswordResetEmail(email)
+            .addOnSuccessListener { onOk() }
+            .addOnFailureListener { e -> onError(describe("Password reset", e)) }
+    }
 
-    fun addAuthListener(listener: FirebaseAuth.AuthStateListener) = auth.addAuthStateListener(listener)
-    fun removeAuthListener(listener: FirebaseAuth.AuthStateListener) = auth.removeAuthStateListener(listener)
 
     /**
      * Writes pairingCodes/{code} = { ownerUid, createdAt }. The caller picks the
@@ -109,24 +119,118 @@ class FamilyRepo {
                     onError(describe("Loading devices", e))
                     return@addSnapshotListener
                 }
-                val list = snap?.documents.orEmpty().map { d ->
-                    ChildDevice(
-                        childId = d.id,
-                        name = d.getString("name") ?: d.id.take(8),
-                        hwId = d.getString("hwId"),
-                        pairedAt = d.getTimestamp("pairedAt")?.toDate()?.time,
-                        lastSeen = d.getTimestamp("lastSeen")?.toDate()?.time
-                    )
-                }.sortedBy { it.name }
+                val list = snap?.documents.orEmpty().map { d -> toDevice(d) }.sortedBy { it.name.lowercase() }
                 onDevices(list)
             }
     }
 
+    private fun toDevice(d: DocumentSnapshot): ChildDevice {
+        val model = d.getString("name")?.takeIf { it.isNotBlank() } ?: d.id.take(8)
+        val battery = d.get("battery") as? Map<*, *>
+        return ChildDevice(
+            childId = d.id,
+            name = DeviceNames.display(d.getString("alias"), d.getString("name"), d.id),
+            hwId = d.getString("hwId"),
+            pairedAt = d.getTimestamp("pairedAt")?.toDate()?.time,
+            lastSeen = d.getTimestamp("lastSeen")?.toDate()?.time,
+            model = model,
+            batteryLevel = (battery?.get("level") as? Number)?.toInt(),
+            charging = battery?.get("charging") == true
+        )
+    }
+
+    /** One read of this account's children (used by the alert check). */
+    fun devicesOnce(): List<ChildDevice> {
+        val owner = uid() ?: return emptyList()
+        return Tasks.await(db.collection("devices").whereEqualTo("ownerUid", owner).get(), 30, TimeUnit.SECONDS)
+            .documents.map { toDevice(it) }
+    }
+
+    /** The parent's own name for a child phone (Kavach Kid never overwrites it). */
+    fun renameDevice(childId: String, alias: String, onDone: (String?) -> Unit) {
+        val clean = DeviceNames.cleanAlias(alias) ?: return onDone("A name needs 1 to 40 characters.")
+        db.collection("devices").document(childId).set(mapOf("alias" to clean), SetOptions.merge())
+            .addOnSuccessListener { onDone(null) }
+            .addOnFailureListener { e -> onDone(describe("Rename", e)) }
+    }
+
+    /**
+     * Remove a phone: deletes its SMS, calls, locations and Locate requests,
+     * then its record. Kavach Kid then shows "Not paired" and stops reporting.
+     * Runs on a background thread; [onDone] (main thread) gets an error or null.
+     */
+    fun removeDevice(childId: String, onDone: (String?) -> Unit) {
+        val main = Handler(Looper.getMainLooper())
+        MERGE_EXECUTOR.execute {
+            val error = try {
+                val device = db.collection("devices").document(childId)
+                for (coll in REMOVE_COLLECTIONS) {
+                    while (true) {
+                        val page = await(device.collection(coll).limit(REMOVE_PAGE).get(Source.SERVER)).documents
+                        if (page.isEmpty()) break
+                        val commits = page.chunked(REMOVE_BATCH).map { chunk ->
+                            db.batch().also { b -> chunk.forEach { b.delete(it.reference) } }.commit()
+                        }
+                        await(Tasks.whenAll(commits))
+                    }
+                }
+                await(device.delete())
+                null
+            } catch (e: Exception) {
+                describe("Removing the phone", (e.cause as? Exception) ?: e) + " Nothing more was deleted; try again."
+            }
+            main.post { onDone(error) }
+        }
+    }
+
+    fun listenCalls(childId: String, onCalls: (List<CallItem>) -> Unit, onError: (String) -> Unit): ListenerRegistration =
+        db.collection("devices").document(childId).collection("calls")
+            .orderBy("ts", Query.Direction.DESCENDING).limit(CALL_LIMIT)
+            .addSnapshotListener { snap, e ->
+                if (e != null) { onError(describe("Loading calls", e)); return@addSnapshotListener }
+                onCalls(snap?.documents.orEmpty().map { d ->
+                    CallItem(d.id, d.getString("number").orEmpty(), d.getString("type").orEmpty(),
+                        (d.get("duration") as? Number)?.toLong() ?: 0L, d.getTimestamp("ts")?.toDate()?.time)
+                })
+            }
+
+    fun listenLocations(childId: String, onFixes: (List<LocationFix>) -> Unit, onError: (String) -> Unit): ListenerRegistration =
+        db.collection("devices").document(childId).collection("locations")
+            .orderBy("ts", Query.Direction.DESCENDING).limit(LOCATION_LIMIT)
+            .addSnapshotListener { snap, e ->
+                if (e != null) { onError(describe("Loading locations", e)); return@addSnapshotListener }
+                onFixes(snap?.documents.orEmpty().mapNotNull { d ->
+                    val lat = d.getDouble("lat") ?: return@mapNotNull null
+                    val lng = d.getDouble("lng") ?: return@mapNotNull null
+                    LocationFix(d.id, lat, lng, d.getDouble("accuracy"), d.getTimestamp("ts")?.toDate()?.time,
+                        (d.get("fixAgeSec") as? Number)?.toLong())
+                })
+            }
+
+    /** Locate now: writes a request Kavach Kid answers itself; [onStatus] follows it (status, reason). */
+    fun requestLocate(childId: String, onStatus: (String, String?) -> Unit, onError: (String) -> Unit): (() -> Unit) {
+        var reg: ListenerRegistration? = null
+        var cancelled = false
+        db.collection("devices").document(childId).collection("commands")
+            .add(mapOf("type" to "locate", "status" to "pending", "requestedAt" to FieldValue.serverTimestamp()))
+            .addOnSuccessListener { ref ->
+                if (cancelled) return@addOnSuccessListener
+                onStatus("pending", null)
+                reg = ref.addSnapshotListener { snap, e ->
+                    if (e != null) { onError(describe("Watching the Locate request", e)); return@addSnapshotListener }
+                    val status = snap?.getString("status") ?: return@addSnapshotListener
+                    if (status != "pending") onStatus(status, snap.getString("reason"))
+                }
+            }
+            .addOnFailureListener { e -> if (!cancelled) onError(describe("Locate now", e)) }
+        return { cancelled = true; reg?.remove() }
+    }
+
     /** Live SMS feed for one child, newest first. */
-    fun listenSms(childId: String, onSms: (List<SmsItem>) -> Unit, onError: (String) -> Unit): ListenerRegistration =
+    fun listenSms(childId: String, onSms: (List<SmsItem>) -> Unit, onError: (String) -> Unit, limit: Long = SMS_LIMIT): ListenerRegistration =
         db.collection("devices").document(childId).collection("sms")
             .orderBy("ts", Query.Direction.DESCENDING)
-            .limit(SMS_LIMIT)
+            .limit(limit)
             .addSnapshotListener { snap, e ->
                 if (e != null) {
                     onError(describe("Loading SMS", e))
@@ -283,6 +387,12 @@ class FamilyRepo {
         private const val TAG = "KavachFamily"
         const val MAX_CODE_ATTEMPTS = 3
         const val SMS_LIMIT = 500L
+        const val CALL_LIMIT = 200L
+        const val LOCATION_LIMIT = 20L
+        // Removing a phone: each batch deletes up to 100 records (one cached device lookup each).
+        private const val REMOVE_PAGE = 200L
+        private const val REMOVE_BATCH = 100
+        private val REMOVE_COLLECTIONS = listOf("sms", "calls", "locations", "commands")
         private const val MERGE_PAGE = 50L
         private const val MERGE_BATCH = 6
         private const val MERGE_TIMEOUT_S = 60L

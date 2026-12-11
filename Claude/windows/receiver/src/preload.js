@@ -10,5 +10,12 @@ contextBridge.exposeInMainWorld('kavach', {
   version: () => ipcRenderer.invoke('app:version'),
   checkUpdate: () => ipcRenderer.invoke('update:check'),
   applyUpdate: () => ipcRenderer.invoke('update:apply'),
-  onUpdateStatus: (cb) => ipcRenderer.on('update:status', (_e, text) => cb(String(text)))
+  onUpdateStatus: (cb) => ipcRenderer.on('update:status', (_e, text) => cb(String(text))),
+  listVersions: () => ipcRenderer.invoke('update:versions'),
+  applyVersion: (tag) => ipcRenderer.invoke('update:applyVersion', String(tag)),
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
+  about: () => ipcRenderer.invoke('app:about'),
+  openExternal: (url) => ipcRenderer.invoke('app:openExternal', String(url)),
+  showWindow: () => ipcRenderer.invoke('app:show')
 });

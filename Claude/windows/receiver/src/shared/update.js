@@ -9,6 +9,8 @@
  */
 const FEED_URL = 'https://github.com/krishnabhunia/kavach-releases/releases/latest/download/latest.json';
 const ASSET_PREFIX = 'https://github.com/krishnabhunia/kavach-releases/releases/download/';
+// Every published version (Settings → Updates → Other versions); unauthenticated, 60 calls/hour.
+const RELEASES_API = 'https://api.github.com/repos/krishnabhunia/kavach-releases/releases?per_page=30';
 
 /** "1.10.0" -> [1, 10, 0]; "1.7" -> [1, 7, 0]; "-beta.N" ignored; invalid -> null. */
 function parseVersion(v) {
@@ -50,4 +52,27 @@ function pickWindowsAsset(feed, portable) {
   return { version: feed.version, url: w.url, sha256: w.sha256.toLowerCase(), name };
 }
 
-module.exports = { FEED_URL, ASSET_PREFIX, parseVersion, compareVersions, isNewer, pickWindowsAsset };
+/**
+ * The GitHub releases list -> [{ version, tag, publishedAt }], newest version
+ * first. Only published (not draft) claude-v<x.y[.z]> releases count.
+ */
+function parseReleases(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const r of list) {
+    if (!r || r.draft || typeof r.tag_name !== 'string') continue;
+    const m = /^claude-v(\d+\.\d+(?:\.\d+)?)$/.exec(r.tag_name);
+    if (!m) continue;
+    out.push({ version: m[1], tag: r.tag_name, publishedAt: typeof r.published_at === 'string' ? r.published_at : null });
+  }
+  return out.sort((a, b) => compareVersions(b.version, a.version));
+}
+
+/** latest.json of one release (each release carries its own feed). */
+function tagFeedUrl(tag) {
+  return ASSET_PREFIX + encodeURIComponent(tag) + '/latest.json';
+}
+
+module.exports = {
+  FEED_URL, ASSET_PREFIX, RELEASES_API, parseVersion, compareVersions, isNewer, pickWindowsAsset, parseReleases, tagFeedUrl
+};

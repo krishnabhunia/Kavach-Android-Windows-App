@@ -14,8 +14,11 @@
     <div class="who">
       <span id="updateStatus" class="muted" hidden></span>
       <button id="updateButton" class="primary" hidden></button>
-      <span id="signedInAs" class="muted"></span>
-      <button id="signOutButton" class="link" hidden>Sign out</button>
+      <div class="acct-wrap">
+        <button id="accountChip" class="chip-btn" hidden></button>
+        <div id="accountMenu" class="menu" hidden></div>
+      </div>
+      <button id="settingsButton" hidden>⚙ Settings</button>
     </div>
   </header>
 
@@ -33,17 +36,20 @@
     <button id="saveConfigButton" class="primary">Save and continue</button>
   </section>
 
-  <!-- Sign in -->
+  <!-- Sign in / add another account -->
   <section id="authView" class="card narrow" hidden>
-    <h1>Sign in</h1>
-    <p class="muted">Use the same parent account as on the phone apps.</p>
+    <h1 id="authTitle">Sign in</h1>
+    <p class="muted" id="authHint">Use the same parent account as on the phone apps.</p>
     <input id="emailInput" type="email" placeholder="Email" autocomplete="username" />
     <input id="passwordInput" type="password" placeholder="Password (6+ characters)" autocomplete="current-password" />
     <div class="row">
       <button id="signInButton" class="primary">Sign in</button>
       <button id="createButton">Create account</button>
+      <span class="spacer"></span>
+      <button id="cancelAddButton" class="link" hidden>Cancel</button>
     </div>
-    <button id="resetConfigButton" class="link">Use a different Firebase project</button>
+    <button id="forgotButton" class="link left">Forgot password? Send a reset email</button>
+    <div id="authInfo" class="muted" hidden></div>
   </section>
 
   <!-- Signed in -->
@@ -54,12 +60,9 @@
       </label>
       <span id="batteryChip" class="chip"></span>
       <span id="lastSeen" class="muted"></span>
-      <span class="spacer"></span>
-      <button id="pairButton">Pair a child phone</button>
     </div>
-    <div id="pairCode" class="pair" hidden></div>
     <div id="mergeStatus" class="pair muted" hidden></div>
-    <div id="emptyDevices" class="muted pad" hidden>No child phone paired yet. Click "Pair a child phone".</div>
+    <div id="emptyDevices" class="muted pad" hidden>No child phone paired yet. Open ⚙ Settings → Children &amp; devices → Pair a child phone.</div>
 
     <div id="tabs" class="tabs">
       <button class="tab active" data-tab="sms">SMS</button>
@@ -102,6 +105,101 @@
       <div id="map"></div>
     </section>
   </main>
+
+  <!-- Settings: right-hand panel, one group open at a time; About Us last, always open -->
+  <aside id="settingsPanel" class="settings" hidden>
+    <div class="settings-head">
+      <span>Settings</span>
+      <button id="settingsClose" class="link" aria-label="Close settings">✕</button>
+    </div>
+    <div class="settings-body">
+      <section class="acc" data-key="accounts">
+        <button class="acc-head"><span id="accAccountsTitle">Accounts</span><span class="arrow"></span></button>
+        <div class="acc-body">
+          <ul id="accountList" class="set-list"></ul>
+          <button id="addAccountButton">＋ Add account (email)</button>
+          <p class="muted small">Sign out is per account. Alerts arrive for every signed-in account.</p>
+        </div>
+      </section>
+      <section class="acc" data-key="children">
+        <button class="acc-head"><span id="accChildrenTitle">Children &amp; devices</span><span class="arrow"></span></button>
+        <div class="acc-body">
+          <ul id="childList" class="set-list"></ul>
+          <button id="pairButton" class="primary">Pair a child phone</button>
+          <div id="pairCode" class="pair" hidden></div>
+        </div>
+      </section>
+      <section class="acc" data-key="notifications">
+        <button class="acc-head"><span>Notifications · Windows alerts</span><span class="arrow"></span></button>
+        <div class="acc-body">
+          <label class="check"><input type="checkbox" id="nSms" /> New SMS</label>
+          <label class="check"><input type="checkbox" id="nMissed" /> Missed / rejected call</label>
+          <label class="check"><input type="checkbox" id="nBattery" /> Child battery below 15%</label>
+          <label class="check"><input type="checkbox" id="nSilent" /> Child phone silent for 24 h</label>
+          <p class="muted small">Alerts come while Kavach Desktop runs (also when closed to the tray).</p>
+        </div>
+      </section>
+      <section class="acc" data-key="startup">
+        <button class="acc-head"><span>Start-up</span><span class="arrow"></span></button>
+        <div class="acc-body">
+          <label class="check"><input type="checkbox" id="sStartWithWindows" /> Start with Windows</label>
+          <label class="check"><input type="checkbox" id="sCloseToTray" /> Close to the tray instead of quitting</label>
+          <p class="muted small">Quit from the tray icon's menu.</p>
+        </div>
+      </section>
+      <section class="acc" data-key="firebase">
+        <button class="acc-head"><span>Firebase project</span><span class="arrow"></span></button>
+        <div class="acc-body">
+          <p class="muted small" id="firebaseProject"></p>
+          <button id="resetConfigButton">Use a different Firebase project</button>
+          <p class="muted small">Signs every account out on this PC and asks for a new web config.</p>
+        </div>
+      </section>
+      <section class="acc" data-key="updates">
+        <button class="acc-head"><span id="accUpdatesTitle">Updates</span><span class="arrow"></span></button>
+        <div class="acc-body">
+          <div id="updInstalled"></div>
+          <div class="row"><button id="updCheckButton">Check for updates</button><span id="updCheckStatus" class="muted small"></span></div>
+          <div class="sub-head">Other versions</div>
+          <ul id="versionList" class="set-list"></ul>
+          <div id="versionStatus" class="muted small"></div>
+        </div>
+      </section>
+      <section class="about">
+        <div class="about-strip">About Us</div>
+        <div class="about-id">
+          <span class="av">KB</span>
+          <div class="about-name"><b>Krishna Dipayan Bhunia</b><span class="muted small">Developer</span></div>
+          <button id="aboutLinkedIn" class="round" title="LinkedIn">in</button>
+          <button id="aboutFacebook" class="round" title="Facebook">f</button>
+        </div>
+        <div class="about-chips" id="aboutChips">
+          <button class="chip-sel" data-type="Suggestion">Suggestion</button>
+          <button class="chip-sel on" data-type="Feedback">Feedback</button>
+          <button class="chip-sel" data-type="Bug">Bug</button>
+          <button class="chip-sel" data-type="Error">Error</button>
+          <button id="aboutSend" class="chip-send">✉ Send</button>
+        </div>
+        <div class="muted small center">✉ opens your mail app · kri.subsc@gmail.com</div>
+        <div class="about-foot"><div id="aboutVersion"></div><div id="aboutDate"></div></div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- Typed confirmation for Remove (25% bottom clearance) -->
+  <div id="removeSheet" class="sheet-backdrop" hidden>
+    <div class="sheet">
+      <h2 id="removeTitle"></h2>
+      <p class="muted">Deletes this phone's SMS, calls and locations from Kavach on every parent device. Kavach Kid on that phone shows "Not paired" and stops reporting. To monitor it again, pair it again.</p>
+      <label class="muted small" for="removeInput">Type REMOVE to confirm</label>
+      <input id="removeInput" autocomplete="off" />
+      <div id="removeStatus" class="muted small"></div>
+      <div class="sheet-actions">
+        <button id="removeCancel">Cancel</button>
+        <button id="removeConfirm" class="danger" disabled>Remove</button>
+      </div>
+    </div>
+  </div>
 
   <script src="../../build/app.js"></script>
 </body>

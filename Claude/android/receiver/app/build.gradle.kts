@@ -11,6 +11,9 @@ val kavachVersionCode: Int = kavachVersion.split(".").let { p ->
     p[0].toInt() * 1_000_000 + p[1].toInt() * 1_000 + (p.getOrNull(2)?.toInt() ?: 0)
 }
 
+val kavachReleaseDate: String = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"))
+    .format(java.time.format.DateTimeFormatter.ofPattern("dd-MMM-yyyy", java.util.Locale.ENGLISH))
+
 android {
     namespace = "com.krishna.kavach.family"
     compileSdk = 34
@@ -21,6 +24,8 @@ android {
         targetSdk = 34
         versionCode = kavachVersionCode
         versionName = kavachVersion
+        // About Us footer: "Released on dd-MMM-yyyy" (the day the release was built).
+        buildConfigField("String", "RELEASE_DATE", "\"$kavachReleaseDate\"")
     }
 
     // Release signing comes from the CI secrets (KAVACH_KEYSTORE_* environment
@@ -43,10 +48,12 @@ android {
     sourceSets {
         getByName("main") {
             kotlin.srcDir("../../common/update/src/main/java")
+            kotlin.srcDir("../../common/ui/src/main/java")
             res.srcDir("../../common/update/src/main/res")
         }
         getByName("test") {
             kotlin.srcDir("../../common/update/src/test/java")
+            kotlin.srcDir("../../common/ui/src/test/java")
         }
     }
 
@@ -69,6 +76,7 @@ android {
 
     buildFeatures {
         viewBinding = true
+        buildConfig = true
     }
 }
 
@@ -83,6 +91,7 @@ dependencies {
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
+    implementation("org.osmdroid:osmdroid-android:6.1.20")   // OpenStreetMap map in the Location tab
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")   // real JSON parser for update-feed tests

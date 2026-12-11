@@ -1,21 +1,26 @@
 // Kavach Desktop — renderer. Bundled by esbuild into build/app.js.
 // Live SMS, calls, battery and Locate now for the parent's paired children.
+// Several parent accounts can be signed in at once (one Firebase app each);
+// one is shown, alerts come from all of them.
 // Every value from Firestore is written with textContent, never as HTML.
 
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
-import { initializeApp } from 'firebase/app';
+import { initializeApp, deleteApp } from 'firebase/app';
 import {
   initializeAuth,
   indexedDBLocalPersistence,
   browserLocalPersistence,
   onAuthStateChanged,
+  connectAuthEmulator,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
   signOut
 } from 'firebase/auth';
 import {
   getFirestore,
+  connectFirestoreEmulator,
   collection,
   doc,
   query,
@@ -46,6 +51,16 @@ import {
   batteryText,
   locateStatus
 } from '../shared/format.js';
+import {
+  displayName,
+  cleanAlias,
+  isRemoveConfirmed,
+  upsertAccount,
+  removeAccount,
+  parseAccounts
+} from '../shared/settings.js';
+import { setupSettings, renderAccountsUi, renderChildrenUi, openSettings } from './settings.js';
+import { createAlerts } from './alerts.js';
 
 const SMS_LIMIT = 500;
 const CALL_LIMIT = 200;
@@ -58,11 +73,22 @@ const MERGE_BATCH = 6;
 const MERGE_PAGE = 50;
 const MERGE_RETRY_MS = 30_000;
 const UPDATE_CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
+const DEFAULT_KEY = '[DEFAULT]';
+// Removing a device: each batch deletes up to 100 records (one device lookup, cached).
+const REMOVE_PAGE = 200;
+const REMOVE_BATCH = 100;
+const REMOVE_COLLECTIONS = ['sms', 'calls', 'locations', 'commands'];
 
 const $ = (id) => document.getElementById(id);
 
 const state = {
-  auth: null,
+  config: null,
+  slots: new Map(),     // account key -> { key, app, auth, db, user, ready }
+  accounts: [],         // [{ key, email, uid }] signed-in accounts, remembered on this PC
+  activeKey: null,      // account chosen to be shown
+  shownKey: null,       // account whose home is on screen
+  addingKey: null,      // slot being signed in from "Add account"
+  auth: null,           // the shown account's auth / db / user
   db: null,
   user: null,
   devices: [],
@@ -214,32 +240,125 @@ async function start() {
     showView('setup');
     return;
   }
+  state.emulator = result.emulator || null;
   initFirebase(result.config);
 }
 
 function initFirebase(config) {
+  state.config = config;
+  state.accounts = parseAccounts(storeGet('kavach.accounts'));
+  state.activeKey = storeGet('kavach.activeAccount');
   try {
-    const app = initializeApp(config);
-    // No popup/redirect resolver: email + password only, so no auth iframe.
-    state.auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
-    state.db = getFirestore(app);
+    openSlot(DEFAULT_KEY);
+    state.accounts.filter((a) => a.key !== DEFAULT_KEY).forEach((a) => openSlot(a.key));
   } catch (e) {
     showError(describe('Starting Firebase', e));
     showView('setup');
     return;
   }
-  onAuthStateChanged(state.auth, (user) => {
-    state.user = user;
-    if (user) showHome(); else showAuth();
-  });
+  setupSettings(settingsApi());
+}
+
+/** One Firebase app per signed-in account; its sign-in is kept on this PC. */
+function openSlot(key) {
+  const app = key === DEFAULT_KEY ? initializeApp(state.config) : initializeApp(state.config, key);
+  // No popup/redirect resolver: email + password only, so no auth iframe.
+  const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
+  const db = getFirestore(app);
+  if (state.emulator) {
+    // Development only (main process sets it for unpackaged runs with KAVACH_EMULATOR).
+    connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+    connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  }
+  const slot = { key, app, auth, db, user: null, ready: false, closing: false, stopAuth: null };
+  state.slots.set(key, slot);
+  slot.stopAuth = onAuthStateChanged(auth, (user) => onSlotAuth(slot, user));
+  return slot;
+}
+
+async function closeSlot(slot, doSignOut) {
+  slot.closing = true;
+  try { if (slot.stopAuth) slot.stopAuth(); } catch (e) { log('stop auth', e); }
+  if (doSignOut) { try { await signOut(slot.auth); } catch (e) { log('slot sign-out', e); } }
+  state.slots.delete(slot.key);
+  alerts.sync();
+  if (slot.key !== DEFAULT_KEY) { try { await deleteApp(slot.app); } catch (e) { log('deleteApp', e); } }
+}
+
+function saveAccounts() {
+  storeSet('kavach.accounts', JSON.stringify(state.accounts));
+  storeSet('kavach.activeAccount', state.activeKey);
+}
+
+function onSlotAuth(slot, user) {
+  if (slot.closing) return;
+  slot.ready = true;
+  slot.user = user;
+  if (user) {
+    const twin = state.accounts.find((a) => a.uid === user.uid && a.key !== slot.key);
+    if (twin && state.addingKey === slot.key) {
+      // That account is already signed in here: keep the existing one.
+      state.addingKey = null;
+      if (slot.key === DEFAULT_KEY) signOut(slot.auth).catch((e) => log('twin sign-out', e));
+      else closeSlot(slot, true);
+      state.activeKey = twin.key;
+      saveAccounts();
+      decide();
+      showInfo(user.email + ' is already signed in — switched to it.');
+      return;
+    }
+    state.accounts = upsertAccount(state.accounts, { key: slot.key, email: user.email || '', uid: user.uid });
+    if (state.addingKey === slot.key) { state.addingKey = null; state.activeKey = slot.key; }
+    saveAccounts();
+  } else if (state.accounts.some((a) => a.key === slot.key)) {
+    // Signed out here or elsewhere (e.g. password changed): forget it.
+    state.accounts = removeAccount(state.accounts, slot.key);
+    saveAccounts();
+    if (slot.key !== DEFAULT_KEY && state.addingKey !== slot.key) closeSlot(slot, false);
+  }
+  alerts.sync();
+  decide();
+}
+
+function signedInSlot(key) {
+  const slot = state.slots.get(key);
+  return slot && slot.ready && slot.user ? slot : null;
+}
+
+/** Shows the right screen for the current accounts. */
+function decide() {
+  renderAccountsUi();
+  if (state.addingKey) return; // the "Add account" form is open
+  const pick = state.accounts.find((a) => a.key === state.activeKey && signedInSlot(a.key)) ||
+    state.accounts.find((a) => signedInSlot(a.key));
+  if (pick) {
+    if (state.shownKey !== pick.key) switchTo(pick.key);
+    return;
+  }
+  const waiting = [...state.slots.values()].some((sl) => !sl.ready);
+  if (!waiting && state.shownKey !== '(auth)') showAuth();
+}
+
+function switchTo(key) {
+  const slot = signedInSlot(key);
+  if (!slot) return;
+  if (state.shownKey && state.shownKey !== key) retireCode();
+  state.activeKey = key;
+  saveAccounts();
+  state.shownKey = key;
+  state.auth = slot.auth;
+  state.db = slot.db;
+  state.user = slot.user;
+  showHome();
 }
 
 function showView(name) {
   show('setupView', name === 'setup');
   show('authView', name === 'auth');
   show('homeView', name === 'home');
-  show('signOutButton', name === 'home');
-  if (name !== 'home') $('signedInAs').textContent = '';
+  show('accountChip', name === 'home');
+  show('settingsButton', name !== 'setup');
+  if (name !== 'home') show('accountMenu', false);
 }
 
 // ---------- UI wiring ----------
@@ -250,12 +369,18 @@ function wireUi() {
     const res = await window.kavach.saveConfig($('configInput').value);
     if (!res.ok) { showError(res.error); return; }
     // First run: Firebase is not initialised yet, so start it straight away.
-    if (!state.auth) { initFirebase(res.config); return; }
+    if (!state.config) { initFirebase(res.config); return; }
     // Firebase can only be initialised once per page: reload into the new config.
     window.location.reload();
   });
 
   $('resetConfigButton').addEventListener('click', async () => {
+    if (!window.confirm('Use a different Firebase project? Every account on this PC is signed out.')) return;
+    for (const slot of [...state.slots.values()]) {
+      try { await signOut(slot.auth); } catch (e) { log('sign-out before reset', e); }
+    }
+    storeSet('kavach.accounts', null);
+    storeSet('kavach.activeAccount', null);
     const res = await window.kavach.clearConfig();
     if (!res.ok) { showError('Could not clear the config: ' + res.error); return; }
     window.location.reload();
@@ -263,9 +388,17 @@ function wireUi() {
 
   $('signInButton').addEventListener('click', () => authenticate(false));
   $('createButton').addEventListener('click', () => authenticate(true));
+  $('forgotButton').addEventListener('click', sendReset);
+  $('cancelAddButton').addEventListener('click', cancelAddAccount);
   $('passwordInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') authenticate(false); });
-  $('signOutButton').addEventListener('click', doSignOut);
   $('pairButton').addEventListener('click', () => newPairingCode(1));
+  $('accountChip').addEventListener('click', (e) => { e.stopPropagation(); toggleAccountMenu(); });
+  document.addEventListener('click', () => show('accountMenu', false));
+  $('removeInput').addEventListener('input', () => {
+    $('removeConfirm').disabled = !isRemoveConfirmed($('removeInput').value);
+  });
+  $('removeCancel').addEventListener('click', closeRemoveSheet);
+  $('removeConfirm').addEventListener('click', confirmRemove);
   $('deviceSelect').addEventListener('change', (e) => selectChild(e.target.value));
   $('locateButton').addEventListener('click', locateNow);
   $('smsModeThreads').addEventListener('click', () => setSmsMode('threads'));
@@ -284,17 +417,24 @@ function wireUi() {
 
 // ---------- auth ----------
 
+function authSlot() {
+  return state.slots.get(state.addingKey || DEFAULT_KEY);
+}
+
 async function authenticate(create) {
   clearError();
+  showInfo('');
   const email = $('emailInput').value.trim();
   const password = $('passwordInput').value;
   if (!email || !password) { showError('Enter your email and password.'); return; }
+  const slot = authSlot();
+  if (!slot) { showError('Sign-in is not ready yet — try again in a moment.'); return; }
   $('signInButton').disabled = true;
   $('createButton').disabled = true;
   try {
-    if (create) await createUserWithEmailAndPassword(state.auth, email, password);
-    else await signInWithEmailAndPassword(state.auth, email, password);
-    // onAuthStateChanged moves to the home view.
+    if (create) await createUserWithEmailAndPassword(slot.auth, email, password);
+    else await signInWithEmailAndPassword(slot.auth, email, password);
+    // onSlotAuth remembers the account and shows it.
   } catch (e) {
     showError(describe(create ? 'Create account' : 'Sign-in', e));
   } finally {
@@ -303,11 +443,82 @@ async function authenticate(create) {
   }
 }
 
-async function doSignOut() {
-  retireCode(); // remote delete runs in the background; never blocks sign-out
-  stopAll();
-  resetAccountUi();
-  try { await signOut(state.auth); } catch (e) { showError(describe('Sign-out', e)); }
+async function sendReset() {
+  clearError();
+  const email = $('emailInput').value.trim();
+  if (!email) { showError('Type your email first, then click "Forgot password?".'); return; }
+  const slot = authSlot();
+  if (!slot) return;
+  try {
+    await sendPasswordResetEmail(slot.auth, email);
+    showInfo('Password reset email sent to ' + email + '.');
+  } catch (e) {
+    showError(describe('Password reset', e));
+  }
+}
+
+function showInfo(text) {
+  $('authInfo').textContent = text;
+  show('authInfo', !!text);
+}
+
+/** Settings → Accounts → Add account: a fresh Firebase app signs in beside the others. */
+function startAddAccount() {
+  if (state.addingKey) return;
+  const defaultFree = !signedInSlot(DEFAULT_KEY);
+  const key = defaultFree ? DEFAULT_KEY : 'acct-' + Date.now().toString(36) + cryptoRandomInt(1e6).toString(36);
+  if (!state.slots.has(key)) {
+    try { openSlot(key); } catch (e) { showError(describe('Adding an account', e)); return; }
+  }
+  state.addingKey = key;
+  showAuthForm(true);
+}
+
+function cancelAddAccount() {
+  const key = state.addingKey;
+  state.addingKey = null;
+  const slot = key && state.slots.get(key);
+  if (slot && key !== DEFAULT_KEY && !slot.user) closeSlot(slot, false);
+  state.shownKey = null;
+  decide();
+}
+
+/** Signs one account out on this PC (only from Settings → Accounts). */
+async function signOutAccount(key) {
+  const slot = state.slots.get(key);
+  if (!slot) return;
+  if (state.shownKey === key) {
+    retireCode(); // remote delete runs in the background; never blocks sign-out
+    stopAll();
+    resetAccountUi();
+    state.shownKey = null;
+  }
+  state.accounts = removeAccount(state.accounts, key);
+  if (state.activeKey === key) state.activeKey = null;
+  saveAccounts();
+  if (key === DEFAULT_KEY) {
+    try { await signOut(slot.auth); } catch (e) { showError(describe('Sign-out', e)); }
+    alerts.sync();
+    decide();
+  } else {
+    await closeSlot(slot, true);
+    decide();
+  }
+}
+
+function toggleAccountMenu() {
+  const menu = $('accountMenu');
+  if (!menu.hidden) { show('accountMenu', false); return; }
+  const items = state.accounts.filter((a) => signedInSlot(a.key)).map((a) => {
+    const b = el('button');
+    b.append(el('span', a.key === state.shownKey ? 'tick' : null, a.key === state.shownKey ? '✓ ' : '   '), document.createTextNode(a.email || a.uid));
+    b.addEventListener('click', () => { show('accountMenu', false); if (a.key !== state.shownKey) switchTo(a.key); });
+    return b;
+  });
+  const manage = el('button', null, 'Manage accounts…');
+  manage.addEventListener('click', () => { show('accountMenu', false); openSettings('accounts'); });
+  menu.replaceChildren(...items, manage);
+  show('accountMenu', true);
 }
 
 /** Drops everything shown for the previous account before another can see it. */
@@ -320,13 +531,29 @@ function resetAccountUi() {
   show('emptyDevices', false);
   clearFeeds();
   renderDeviceInfo();
+  renderChildrenUi();
 }
 
 function showAuth() {
   stopAll();
   resetAccountUi();
   clearError();
+  state.shownKey = '(auth)';
+  state.auth = null;
+  state.db = null;
+  state.user = null;
+  showAuthForm(false);
+}
+
+function showAuthForm(adding) {
+  showInfo('');
   $('passwordInput').value = '';
+  $('emailInput').value = '';
+  $('authTitle').textContent = adding ? 'Add another account' : 'Sign in';
+  $('authHint').textContent = adding
+    ? 'Sign in with another parent account. You can switch between accounts from the top bar.'
+    : 'Use the same parent account as on the phone apps.';
+  show('cancelAddButton', adding && state.accounts.some((a) => signedInSlot(a.key)));
   showView('auth');
 }
 
@@ -335,9 +562,9 @@ function showHome() {
   resetAccountUi();
   clearError();
   showView('home');
-  $('signedInAs').textContent = 'Signed in as ' + (state.user.email || '');
-  state.activeCode = storeGet('kavach.activeCode');
-  state.pairedCountAtCode = Number(storeGet('kavach.pairedCountAtCode') || 0);
+  $('accountChip').textContent = (state.user.email || 'Account') + ' ▾';
+  state.activeCode = storeGet(codeKey('activeCode'));
+  state.pairedCountAtCode = Number(storeGet(codeKey('pairedCountAtCode')) || 0);
   renderPairCode();
   stop('devices');
   const q = query(collection(state.db, 'devices'), where('ownerUid', '==', state.user.uid));
@@ -349,7 +576,7 @@ function showHome() {
 function onDevices(snap) {
   clearError();
   const list = snap.docs.map((d) => ({ childId: d.id, data: d.data() }))
-    .sort((a, b) => (a.data.name || '').localeCompare(b.data.name || ''));
+    .sort((a, b) => displayName(a.data, a.childId).localeCompare(displayName(b.data, b.childId)));
 
   if (state.activeCode && list.length > state.pairedCountAtCode) {
     // A new child used the code: retire it so it cannot bind another device.
@@ -362,7 +589,7 @@ function onDevices(snap) {
   maybeMergeDuplicates(list);
   const select = $('deviceSelect');
   select.replaceChildren(...list.map((d) => {
-    const opt = el('option', null, d.data.name || d.childId.slice(0, 8));
+    const opt = el('option', null, displayName(d.data, d.childId));
     opt.value = d.childId;
     return opt;
   }));
@@ -373,12 +600,16 @@ function onDevices(snap) {
     ['sms', 'calls', 'locations', 'command'].forEach(stop);
     clearFeeds();
     renderDeviceInfo();
+    renderChildrenUi();
     return;
   }
-  const keep = list.some((d) => d.childId === state.childId) ? state.childId : list[0].childId;
+  const wanted = state.pendingChild || state.childId;
+  state.pendingChild = null;
+  const keep = list.some((d) => d.childId === wanted) ? wanted : list[0].childId;
   select.value = keep;
   selectChild(keep);
   renderDeviceInfo();
+  renderChildrenUi();
 }
 
 // ---------- duplicate pairing merge ----------
@@ -413,7 +644,8 @@ function maybeMergeDuplicates(list) {
     for (const step of plan) {
       failedStep = step;
       if (gen !== state.merge.gen || !state.user || state.user.uid !== uid) return;
-      const name = (list.find((d) => d.childId === step.into) || {}).data?.name || 'the child phone';
+      const into = list.find((d) => d.childId === step.into);
+      const name = into ? displayName(into.data, into.childId) : 'the child phone';
       setMergeStatus('Merging an older pairing of ' + name + ' into the current one…');
       if (await mergeDevice(step.from, step.into, () => gen === state.merge.gen)) merged++;
     }
@@ -546,11 +778,16 @@ function renderPairCode() {
  * background. Not awaited: offline, Firestore only resolves the delete once the
  * server acknowledges it, and nothing local should wait for that.
  */
+/** Pairing-code memory is per account (the code belongs to that parent). */
+function codeKey(name) {
+  return 'kavach.' + name + '.' + (state.user ? state.user.uid : '');
+}
+
 function retireCode() {
   const code = state.activeCode;
   state.activeCode = null;
-  storeSet('kavach.activeCode', null);
-  storeSet('kavach.pairedCountAtCode', null);
+  storeSet(codeKey('activeCode'), null);
+  storeSet(codeKey('pairedCountAtCode'), null);
   if (!code || !state.db) return;
   deleteDoc(doc(state.db, 'pairingCodes', code))
     .catch((e) => log('Pairing code delete failed', e));
@@ -564,8 +801,8 @@ async function newPairingCode(attempt) {
   // Remember the code before the write so a reload keeps it retire-able.
   state.activeCode = code;
   state.pairedCountAtCode = state.devices.length;
-  storeSet('kavach.activeCode', code);
-  storeSet('kavach.pairedCountAtCode', String(state.pairedCountAtCode));
+  storeSet(codeKey('activeCode'), code);
+  storeSet(codeKey('pairedCountAtCode'), String(state.pairedCountAtCode));
   try {
     await setDoc(doc(state.db, 'pairingCodes', code), {
       ownerUid: state.user.uid,
@@ -579,7 +816,7 @@ async function newPairingCode(attempt) {
       return;
     }
     state.activeCode = null;
-    storeSet('kavach.activeCode', null);
+    storeSet(codeKey('activeCode'), null);
     renderPairCode();
     showError(describe('Pairing code', e));
   } finally {
@@ -839,7 +1076,7 @@ async function locateNow() {
       if (!current()) return;
       const status = snap.get('status');
       if (status && status !== 'pending') {
-        $('locateStatus').textContent = locateStatus(status);
+        $('locateStatus').textContent = locateStatus(status, snap.get('reason'));
         if (status !== 'done') state.locateRequestedAt = null;
       }
     }, (e) => showError(describe('Watching the locate request', e)));
@@ -853,9 +1090,109 @@ function renderLocateHint() {
   if (!state.locateRequestedAt) return;
   if (Date.now() - state.locateRequestedAt > LOCATE_HINT_AFTER_MS) {
     $('locateStatus').textContent =
-      'No answer yet. The phone answers when it receives the wake-up push (see the README).';
+      'No answer yet. Kavach Kid answers within seconds in Real-time mode, or within 15 minutes in No-notification mode (or when the phone is next online).';
   }
 }
+
+// ---------- Children & devices: rename, remove ----------
+
+async function renameDevice(childId, text) {
+  const alias = cleanAlias(text);
+  if (!alias) throw new Error('A name needs 1 to 40 characters.');
+  await setDoc(doc(state.db, 'devices', childId), { alias }, { merge: true });
+}
+
+let removeTarget = null;
+
+function openRemoveSheet(childId) {
+  const d = state.devices.find((x) => x.childId === childId);
+  if (!d) return;
+  removeTarget = childId;
+  const model = d.data.name && d.data.alias ? ' (' + d.data.name + ')' : '';
+  $('removeTitle').textContent = 'Remove ' + displayName(d.data, childId) + model + '?';
+  $('removeInput').value = '';
+  $('removeStatus').textContent = '';
+  $('removeConfirm').disabled = true;
+  $('removeCancel').disabled = false;
+  show('removeSheet', true);
+  $('removeInput').focus();
+}
+
+function closeRemoveSheet() {
+  removeTarget = null;
+  show('removeSheet', false);
+}
+
+async function confirmRemove() {
+  const childId = removeTarget;
+  if (!childId || !isRemoveConfirmed($('removeInput').value)) return;
+  $('removeConfirm').disabled = true;
+  $('removeCancel').disabled = true;
+  $('removeStatus').textContent = 'Removing…';
+  try {
+    await removeDevice(childId);
+    closeRemoveSheet();
+  } catch (e) {
+    $('removeStatus').textContent = describe('Removing the phone', e) + ' Nothing more was deleted; try again.';
+    $('removeConfirm').disabled = false;
+    $('removeCancel').disabled = false;
+  }
+}
+
+/** Deletes the phone's SMS, calls, locations and Locate requests, then its record. */
+async function removeDevice(childId) {
+  const db = state.db;
+  for (const coll of REMOVE_COLLECTIONS) {
+    for (;;) {
+      const page = await getDocsFromServer(query(collection(db, 'devices', childId, coll), limit(REMOVE_PAGE)));
+      if (page.empty) break;
+      const jobs = [];
+      for (let i = 0; i < page.docs.length; i += REMOVE_BATCH) {
+        const b = writeBatch(db);
+        page.docs.slice(i, i + REMOVE_BATCH).forEach((d) => b.delete(d.ref));
+        jobs.push(b.commit());
+      }
+      await Promise.all(jobs);
+    }
+  }
+  await deleteDoc(doc(db, 'devices', childId));
+}
+
+/** What the Settings panel needs from this page. */
+function settingsApi() {
+  return {
+    accounts: () => state.accounts.filter((a) => signedInSlot(a.key)),
+    shownKey: () => state.shownKey,
+    switchTo,
+    signOutAccount,
+    startAddAccount,
+    devices: () => state.devices,
+    childId: () => state.childId,
+    renameDevice,
+    openRemoveSheet,
+    projectId: () => (state.config && state.config.projectId) || '',
+    notifyPrefs: () => alerts.prefs(),
+    setNotifyPrefs: (p) => alerts.setPrefs(p),
+    describe
+  };
+}
+
+const alerts = createAlerts({
+  slots: () => [...state.slots.values()].filter((sl) => sl.ready && sl.user && !sl.closing),
+  storeGet,
+  storeSet,
+  log,
+  openChild(key, childId) {
+    window.kavach.showWindow();
+    if (state.shownKey !== key) switchTo(key);
+    if (childId && state.devices.some((d) => d.childId === childId)) {
+      $('deviceSelect').value = childId;
+      selectChild(childId);
+    } else if (childId) {
+      state.pendingChild = childId;
+    }
+  }
+});
 
 function selectTab(name) {
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));

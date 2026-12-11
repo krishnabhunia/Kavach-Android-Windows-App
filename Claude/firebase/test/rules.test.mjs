@@ -62,6 +62,32 @@ await t('child cannot move pairedAt later', assertFails(setDoc(doc(kid, 'devices
 await t('child cannot change its hwId once set', assertFails(setDoc(doc(kid, 'devices/x'), { hwId: 'OTHER' }, { merge: true })));
 await t('child still updates battery / lastSeen', assertSucceeds(setDoc(doc(kid, 'devices/x'), { battery: { level: 50 }, lastSeen: serverTimestamp() }, { merge: true })));
 
+// --- remove a phone, rename, Locate answers ---
+await env.clearFirestore();
+await env.withSecurityRulesDisabled(async (c) => {
+  const db = c.firestore();
+  await setDoc(doc(db, 'devices/r'), { ownerUid: 'parent', deviceUid: 'kidR', hwId: 'HWR', name: 'Pixel' });
+  for (let i = 0; i < 100; i++) await setDoc(doc(db, `devices/r/sms/m${i}`), { ...sms, body: 'm' + i });
+  await setDoc(doc(db, 'devices/r/commands/c1'), { type: 'locate', status: 'pending' });
+});
+const kidR = env.authenticatedContext('kidR').firestore();
+await t('child answers a Locate request with a reason', assertSucceeds(setDoc(doc(kidR, 'devices/r/commands/c1'), { status: 'failed', reason: 'location_off', answeredAt: serverTimestamp() }, { merge: true })));
+await t('child cannot delete a Locate request', assertFails(deleteDoc(doc(kidR, 'devices/r/commands/c1'))));
+await t('parent renames the phone (alias)', assertSucceeds(setDoc(doc(parent(), 'devices/r'), { alias: 'Riya' }, { merge: true })));
+await t('stranger cannot rename', assertFails(setDoc(doc(env.authenticatedContext('stranger').firestore(), 'devices/r'), { alias: 'X' }, { merge: true })));
+await t('parent deletes 100 records in one batch', (async () => {
+  const db = parent();
+  const b = writeBatch(db);
+  for (let i = 0; i < 100; i++) b.delete(doc(db, `devices/r/sms/m${i}`));
+  await assertSucceeds(b.commit());
+})());
+await t('parent deletes Locate requests and the record', (async () => {
+  await assertSucceeds(deleteDoc(doc(parent(), 'devices/r/commands/c1')));
+  await assertSucceeds(deleteDoc(doc(parent(), 'devices/r')));
+})());
+await t('removed child can register again, unpaired', assertSucceeds(setDoc(doc(kidR, 'devices/r'), { deviceUid: 'kidR', hwId: 'HWR', name: 'Pixel' }, { merge: true })));
+await t('unpaired child's own writes are still accepted (no parent can read them)', assertSucceeds(setDoc(doc(kidR, 'devices/r/sms/z'), sms)));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 await env.cleanup();
 process.exit(fail ? 1 : 0);

@@ -12,7 +12,9 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { Readable, Transform } = require('stream');
 const { pipeline } = require('stream/promises');
-const { FEED_URL, isNewer, pickWindowsAsset } = require('./shared/update.js');
+const {
+  FEED_URL, RELEASES_API, isNewer, compareVersions, pickWindowsAsset, parseReleases, tagFeedUrl
+} = require('./shared/update.js');
 
 const RELEASES_PAGE = 'https://github.com/krishnabhunia/kavach-releases/releases/latest';
 const MAX_FEED_BYTES = 64 * 1024;
@@ -26,6 +28,15 @@ function isPortable() {
 
 function userAgent() {
   return 'KavachDesktop/' + app.getVersion() + ' (Windows)';
+}
+
+async function fetchJson(url) {
+  const res = await net.fetch(url, { headers: { 'User-Agent': userAgent(), Accept: 'application/json' }, cache: 'no-store' });
+  if (res.status === 404) throw new Error('not published yet');
+  if (!res.ok) throw new Error('the server answered HTTP ' + res.status);
+  const text = await res.text();
+  if (text.length > MAX_FEED_BYTES * 8) throw new Error('the answer is too large');
+  return JSON.parse(text);
 }
 
 async function check() {
@@ -73,16 +84,45 @@ async function download(asset, dest, onProgress) {
   }
 }
 
+/** Every published version for Settings → Updates → Other versions. */
+async function listVersions() {
+  const current = app.getVersion();
+  const kind = isPortable() ? 'Portable' : (app.isPackaged ? 'Installer' : 'Development build');
+  try {
+    const versions = parseReleases(await fetchJson(RELEASES_API));
+    return { current, kind, versions };
+  } catch (e) {
+    return { current, kind, versions: [], error: 'Could not list versions: ' + (e && e.message ? e.message : String(e)) };
+  }
+}
+
+/** Installs one chosen version (upgrade or downgrade) from its own release feed. */
+async function applyVersion(tag, status) {
+  if (busy) return { ok: false, error: 'An update is already running.' };
+  let asset;
+  try {
+    asset = pickWindowsAsset(await fetchJson(tagFeedUrl(String(tag))), isPortable());
+  } catch (e) {
+    return { ok: false, error: 'Could not read that version: ' + (e && e.message ? e.message : String(e)) };
+  }
+  if (!asset) return { ok: false, error: 'That version has no Windows download.' };
+  if (compareVersions(asset.version, app.getVersion()) === 0) return { ok: false, error: 'That version is already installed.' };
+  return install(asset, status);
+}
+
 /** Downloads and starts the update; [status] gets progress text. Resolves { ok, error }. */
 async function apply(status) {
   if (busy) return { ok: false, error: 'An update is already running.' };
   if (!found) return { ok: false, error: 'No update found. Check again.' };
+  return install(found, status);
+}
+
+async function install(asset, status) {
   if (!app.isPackaged) {
     shell.openExternal(RELEASES_PAGE);
     return { ok: true };
   }
   busy = true;
-  const asset = found;
   try {
     const dir = isPortable()
       ? process.env.PORTABLE_EXECUTABLE_DIR                 // new portable exe sits next to the old one
@@ -116,4 +156,4 @@ async function apply(status) {
   }
 }
 
-module.exports = { check, apply };
+module.exports = { check, apply, listVersions, applyVersion, isPortable };
