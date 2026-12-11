@@ -1,0 +1,314 @@
+name: Kavach - build and release
+
+# One workflow for every platform (project standard). It builds whatever code
+# exists - Android (Kavach Kid, Kavach Family) and Windows (Kavach Desktop);
+# macOS is skipped until a macOS app exists - and leaves exactly ONE artifact:
+#   Kavach_<version>.zip  ->  Android/  portable/  (windows-x64/, macOS/ later)
+# Each file inside is named <App>_<app version>.
+#
+# Pull requests produce a beta (Kavach_<version>-beta.<run>).
+# A push to main produces the release and publishes GitHub Release v<version>,
+# but only when every APK is release-signed and has the real Firebase config.
+#
+# Secrets (Settings -> Secrets and variables -> Actions):
+#   GOOGLE_SERVICES_JSON       the real google-services.json (both Android apps)
+#   KAVACH_KEYSTORE_BASE64     base64 of kavach-release.jks
+#   KAVACH_KEYSTORE_PASSWORD   keystore password
+#   KAVACH_KEY_ALIAS           key alias (kavach)
+#   KAVACH_KEY_PASSWORD        key password
+# Without them the build still runs (debug key + placeholder config) so CI
+# stays useful, but nothing is published as a release.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kavach-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      base: ${{ steps.v.outputs.base }}
+      name: ${{ steps.v.outputs.name }}
+      is_release: ${{ steps.v.outputs.is_release }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          BASE=$(tr -d ' \r\n' < VERSION)
+          if ! echo "$BASE" | grep -Eq '^[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
+            echo "::error::VERSION must be x.y or x.y.z, got '$BASE'"; exit 1
+          fi
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            NAME="$BASE"; REL=true
+          else
+            NAME="$BASE-beta.${{ github.run_number }}"; REL=false
+          fi
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "is_release=$REL" >> "$GITHUB_OUTPUT"
+          echo "Kavach $NAME (release: $REL)"
+
+  android:
+    needs: version
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dir: sender
+            app: KavachKid
+            package: com.krishna.kavach.kid
+          - dir: receiver
+            app: KavachFamily
+            package: com.krishna.kavach.family
+    defaults:
+      run:
+        working-directory: android/${{ matrix.dir }}
+    env:
+      GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+      KAVACH_KEYSTORE_BASE64: ${{ secrets.KAVACH_KEYSTORE_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Skip if this app has no code
+        id: present
+        run: |
+          if [ -f app/build.gradle.kts ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Set up JDK 17
+        if: steps.present.outputs.ok == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        if: steps.present.outputs.ok == 'true'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Firebase config
+        if: steps.present.outputs.ok == 'true'
+        id: config
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            if python3 -c "import json,sys; d=json.load(open('app/google-services.json')); pk=[c['client_info']['android_client_info']['package_name'] for c in d.get('client',[])]; sys.exit(0 if '${{ matrix.package }}' in pk else 1)"; then
+              echo "kind=real" >> "$GITHUB_OUTPUT"
+            else
+              echo "::error::GOOGLE_SERVICES_JSON has no Android app '${{ matrix.package }}'. Register it in Firebase (Add app -> Android), download google-services.json again and update the secret."
+              exit 1
+            fi
+          else
+            echo "::warning::GOOGLE_SERVICES_JSON secret not set: ${{ matrix.app }} uses the placeholder config and cannot connect to Firebase."
+            echo "kind=placeholder" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Signing key
+        if: steps.present.outputs.ok == 'true'
+        id: sign
+        env:
+          KAVACH_KEYSTORE_PASSWORD: ${{ secrets.KAVACH_KEYSTORE_PASSWORD }}
+          KAVACH_KEY_ALIAS: ${{ secrets.KAVACH_KEY_ALIAS }}
+          KAVACH_KEY_PASSWORD: ${{ secrets.KAVACH_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KAVACH_KEYSTORE_BASE64" ]; then
+            printf '%s' "$KAVACH_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/kavach-release.jks"
+            {
+              echo "KAVACH_KEYSTORE_PATH=$RUNNER_TEMP/kavach-release.jks"
+              echo "KAVACH_KEYSTORE_PASSWORD=$KAVACH_KEYSTORE_PASSWORD"
+              echo "KAVACH_KEY_ALIAS=$KAVACH_KEY_ALIAS"
+              echo "KAVACH_KEY_PASSWORD=$KAVACH_KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "kind=release" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Signing secrets not set: ${{ matrix.app }} is signed with the debug key."
+            echo "kind=debug" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Make gradlew executable
+        if: steps.present.outputs.ok == 'true'
+        run: chmod +x gradlew
+
+      - name: Unit tests
+        if: steps.present.outputs.ok == 'true'
+        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Build release APK
+        if: steps.present.outputs.ok == 'true'
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Verify and stage APK
+        if: steps.present.outputs.ok == 'true'
+        run: |
+          VER=$(grep -E 'versionName *= *"' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          APK=app/build/outputs/apk/release/app-release.apk
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "--- aapt2 dump badging ---"
+          "$BT/aapt2" dump badging "$APK" | head -1
+          echo "--- apksigner verify ---"
+          "$BT/apksigner" verify --print-certs "$APK" | grep -E "Signer #1 certificate (DN|SHA-256)"
+          OUT="$GITHUB_WORKSPACE/stage"
+          mkdir -p "$OUT/Android" "$OUT/_status"
+          cp "$APK" "$OUT/Android/${{ matrix.app }}_${VER}.apk"
+          echo "${{ matrix.app }}_${VER}.apk|${{ steps.sign.outputs.kind }}|${{ steps.config.outputs.kind }}" > "$OUT/_status/${{ matrix.app }}.txt"
+          rm -f "$RUNNER_TEMP/kavach-release.jks"
+
+      - name: Upload part
+        if: steps.present.outputs.ok == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: part-android-${{ matrix.app }}
+          path: stage/
+          retention-days: 1
+          if-no-files-found: error
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows/receiver
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: windows/receiver/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build portable exe
+        run: npm run dist
+
+      - name: Stage exe
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          OUT="$GITHUB_WORKSPACE/stage"
+          mkdir -p "$OUT/portable" "$OUT/_status"
+          cp "dist/KavachDesktop_${VER}.exe" "$OUT/portable/KavachDesktop_${VER}.exe"
+          echo "KavachDesktop_${VER}.exe|n/a|n/a" > "$OUT/_status/KavachDesktop.txt"
+
+      - name: Upload part
+        uses: actions/upload-artifact@v4
+        with:
+          name: part-windows-KavachDesktop
+          path: stage/
+          retention-days: 1
+          if-no-files-found: error
+
+  package:
+    needs: [version, android, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write   # delete the intermediate part-* artifacts
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - name: Collect parts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: part-*
+          merge-multiple: true
+          path: bundle
+
+      - name: Check and summarise
+        id: check
+        run: |
+          READY=true
+          {
+            echo "## Kavach ${{ needs.version.outputs.name }}"
+            echo ""
+            echo "| SrNo. | File | Signing | Firebase config |"
+            echo "|---|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          i=0
+          for f in bundle/_status/*.txt; do
+            i=$((i+1))
+            IFS='|' read -r FILE SIGN CONF < "$f"
+            echo "| $i | $FILE | $SIGN | $CONF |" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$SIGN" = "debug" ] || [ "$CONF" = "placeholder" ]; then READY=false; fi
+          done
+          rm -rf bundle/_status
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$READY" = "true" ]; then
+            echo "All APKs are release-signed with the real Firebase config." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "**Not releasable:** add the signing and Firebase secrets (see the top of this workflow)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "ready=$READY" >> "$GITHUB_OUTPUT"
+          find bundle -type f | sort
+
+      - name: Upload Kavach_${{ needs.version.outputs.name }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kavach_${{ needs.version.outputs.name }}
+          path: bundle/
+          if-no-files-found: error
+
+      - name: Remove intermediate parts
+        uses: geekyeggo/delete-artifact@v5
+        with:
+          name: part-*
+          failOnError: false
+
+  release:
+    needs: [version, package]
+    if: needs.version.outputs.is_release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Release gate
+        id: gate
+        run: |
+          if [ "${{ needs.package.outputs.ready }}" != "true" ]; then
+            echo "::warning::Release v${{ needs.version.outputs.base }} not published: APKs are not release-signed with the real Firebase config yet."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          elif gh release view "v${{ needs.version.outputs.base }}" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "::notice::Release v${{ needs.version.outputs.base }} already exists. Bump VERSION to publish a new one."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Download bundle
+        if: steps.gate.outputs.go == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: Kavach_${{ needs.version.outputs.name }}
+          path: bundle
+
+      - name: Publish GitHub Release
+        if: steps.gate.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${{ needs.version.outputs.base }}"
+          (cd bundle && zip -r "../Kavach_${V}.zip" .)
+          {
+            echo "Kavach ${V}"
+            echo ""
+            echo "| Folder | File |"
+            echo "|---|---|"
+            (cd bundle && find . -type f | sort | sed -E 's#^\./([^/]+)/(.*)$#| \1 | \2 |#')
+          } > notes.md
+          gh release create "v${V}" "Kavach_${V}.zip" -R "${{ github.repository }}" \
+            --target "${{ github.sha }}" --title "Kavach ${V}" --notes-file notes.md
