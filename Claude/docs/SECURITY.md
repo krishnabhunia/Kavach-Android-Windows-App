@@ -35,7 +35,7 @@ See [`../firebase/firestore.rules`](../firebase/firestore.rules). Summary:
 - `devices/{childId}` readable by `ownerUid` and by the device itself (`deviceUid`), so the child can read its own paired status.
 - `deviceUid` is immutable. `ownerUid` may be set once, by the device, during pairing (first-time bind); immutable thereafter — neither side can rewrite the identities later.
 - `pairingCodes/{code}` — a signed-in user may `get` a code by its exact id (the code is the shared secret); listing/enumeration is denied. Writable only by the owning parent. The child reads it once to learn `ownerUid`.
-- Telemetry (`sms`, `calls`, `locations`) written by `deviceUid`, readable only by `ownerUid`. One exception, for merging a re-paired phone: the parent may **create** (never update) a telemetry record whose `mergedFrom` names another device record the parent also owns.
+- Telemetry (`sms`, `calls`, `locations`) written by `deviceUid`, readable only by `ownerUid`. One exception, for merging a re-paired phone: the parent may **create** (never update) a telemetry record only as an exact copy of the same-id record under its old device record (plus `mergedFrom`), when the parent owns both records, both have the same non-empty `hwId`, and the old record is marked `mergedInto` the new one. A parent can move real history, never invent telemetry.
 - `commands` creatable by the parent, updatable by the child; never deleted.
 - Deletes: only the owning parent, only the device record and its telemetry (used to remove the old record after a duplicate-pairing merge).
 

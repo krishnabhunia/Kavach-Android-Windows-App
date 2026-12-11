@@ -53,8 +53,8 @@ const LOCATION_LIMIT = 20;
 const MAX_CODE_ATTEMPTS = 3;
 const LOCATE_HINT_AFTER_MS = 60_000;
 // Firestore rules allow 20 document lookups per batch and the merge-copy rule
-// needs 2 per write, so merge batches hold at most 10 writes.
-const MERGE_BATCH = 10;
+// needs 3 per write (new record, old record, old document): at most 6 writes.
+const MERGE_BATCH = 6;
 const MERGE_PAGE = 50;
 const MERGE_RETRY_MS = 30_000;
 
