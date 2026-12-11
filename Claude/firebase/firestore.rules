@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Kavach Firestore security rules (v2: duplicate-pairing merge).
+// Kavach Firestore security rules (v2: duplicate-pairing merge; server-owned pairedAt).
 //
 // Model:
 //   devices/{childId} is one paired child device. The doc records:
@@ -31,6 +31,11 @@ service cloud.firestore {
 
     function isDevice(childId) {
       return isSignedIn() && request.auth.uid == deviceData(childId).deviceUid;
+    }
+
+    // A field the update leaves exactly as it was (or still absent).
+    function unchanged(f) {
+      return request.resource.data.get(f, null) == resource.data.get(f, null);
     }
 
     // A parent copying a re-paired phone's history from its old record into
@@ -67,23 +72,33 @@ service cloud.firestore {
                       || request.auth.uid == resource.data.deviceUid);
 
       // The child device creates its own record, binding deviceUid to itself.
+      // pairedAt is not set here: only the server's clock sets it, at pairing.
       allow create: if isSignedIn()
-                    && request.auth.uid == request.resource.data.deviceUid;
+                    && request.auth.uid == request.resource.data.deviceUid
+                    && !("pairedAt" in request.resource.data);
 
       // deviceUid is immutable. ownerUid may be set once, by the device, during
       // pairing (first-time bind); after that it is immutable. This lets a fresh
       // install bind its parent without ever letting either side rewrite the
       // identities afterwards.
+      //
+      // pairedAt decides which record a duplicate-pairing merge keeps, so it is
+      // server-owned: set to the server's clock (request.time) in the pairing
+      // write and never changed afterwards. hwId (the phone's Android ID) may be
+      // set once and is then fixed too.
       allow update: if isSignedIn()
                     && request.resource.data.deviceUid == resource.data.deviceUid
+                    && (unchanged("hwId") || !("hwId" in resource.data))
                     && (
                          // first-time pairing: owner not yet set, device binds it
                          (request.auth.uid == resource.data.deviceUid
-                          && !("ownerUid" in resource.data))
+                          && !("ownerUid" in resource.data)
+                          && request.resource.data.pairedAt == request.time)
                          ||
-                         // ordinary update once paired: identities unchanged
+                         // ordinary update once paired: identities and pairedAt unchanged
                          (("ownerUid" in resource.data)
                           && request.resource.data.ownerUid == resource.data.ownerUid
+                          && unchanged("pairedAt")
                           && (request.auth.uid == resource.data.deviceUid
                               || request.auth.uid == resource.data.ownerUid))
                        );

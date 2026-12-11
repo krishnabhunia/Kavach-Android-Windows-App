@@ -47,3 +47,10 @@ test('sameRecord: identical data (mergedFrom ignored) vs anything different', ()
   assert.ok(!sameRecord({ p: { x: [1, 2] } }, { p: { x: [2, 1] } }));
   assert.ok(!sameRecord(null, a));
 });
+
+test('only the server-set pairedAt orders duplicates; a phone-written lastSeen cannot win', () => {
+  assert.deepEqual(planMerges([
+    { id: 'current', hwId: 'abc', pairedAt: 2000, lastSeen: 2100 },
+    { id: 'tampered', hwId: 'abc', pairedAt: null, lastSeen: 9e12 }
+  ]), [{ from: 'tampered', into: 'current' }]);
+});
