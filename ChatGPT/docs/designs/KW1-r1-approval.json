@@ -1,0 +1,9 @@
+{
+  "revision": "KW1-r1",
+  "sha256": "450c8b44419fdb5fae251431f4df82663fe7d64b7ed9241aeff3e57b967df3d9",
+  "actor": "Krishna",
+  "word": "approved",
+  "date_ist": "2026-12-10",
+  "source": "Explicit user approval in the current chat: Approved KW1-r1",
+  "scope": "Implement the warning fixes on cgpt-kavach-sender-receivers, rerun CI, mark PR 3 Ready when eligible; never merge main"
+}
