@@ -133,6 +133,6 @@ class FamilyRepo {
     companion object {
         private const val TAG = "KavachFamily"
         const val MAX_CODE_ATTEMPTS = 3
-        const val SMS_LIMIT = 200L
+        const val SMS_LIMIT = 500L
     }
 }
