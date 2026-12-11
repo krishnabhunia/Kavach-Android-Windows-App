@@ -1,0 +1,65 @@
+# Kavach — build and release
+
+Workflow: `.github/workflows/claude-release.yml` (**Claude Kavach - build and release**).
+
+Everything Claude maintains lives under the top-level `Claude/` folder. A parallel
+folder (e.g. `ChatGPT/`) is maintained separately with its own workflow, so the two
+never clash. This workflow is scoped to `Claude/**` and uses namespaced tags.
+
+| SrNo. | Trigger | Result |
+|---|---|---|
+| 1 | Pull request touching `Claude/**` | Beta build, artifact `Kavach_Claude_<VERSION>-beta.<run>` |
+| 2 | Push / merge to `main` | Artifact `Kavach_Claude_<VERSION>` and GitHub Release `claude-v<VERSION>` (only when releasable) |
+| 3 | Manual (Actions → Run workflow) | Beta build |
+
+The release version lives in `Claude/VERSION` (now **1.6.0**). Each app keeps
+its own version (`versionName` in Gradle, `version` in `package.json`).
+
+## What the zip contains
+
+```
+Kavach_Claude_1.6.0.zip
+├── Android/
+│   ├── KavachKid_<version>.apk       (child phone)
+│   └── KavachFamily_<version>.apk    (parent phone)
+└── portable/
+    └── KavachDesktop_<version>.exe   (parent PC, no installer)
+```
+
+`windows-x64/` (installer) and `macOS/` are added when those builds exist.
+
+## Secrets (one-time)
+
+GitHub → repo → **Settings → Secrets and variables → Actions → New repository secret**.
+
+| SrNo. | Secret | Value |
+|---|---|---|
+| 1 | `KAVACH_KEYSTORE_BASE64` | Contents of `kavach-release.jks.base64.txt` |
+| 2 | `KAVACH_KEYSTORE_PASSWORD` | Keystore password |
+| 3 | `KAVACH_KEY_ALIAS` | `kavach` |
+| 4 | `KAVACH_KEY_PASSWORD` | Same as the keystore password |
+| 5 | `GOOGLE_SERVICES_JSON` | Whole text of the real `google-services.json` |
+
+`GOOGLE_SERVICES_JSON` must contain **both** Android apps. In the Firebase console:
+Project settings → Your apps → **Add app → Android**, package `com.krishna.kavach.family`,
+then download `google-services.json` again (it now lists `com.krishna.kavach.kid` and
+`com.krishna.kavach.family`) and paste its full text into the secret.
+
+Without the secrets the workflow still builds (debug key, placeholder config) and shows
+**Not releasable** in the run summary; no GitHub Release is published.
+
+## Release key — keep it safe
+
+`kavach-release.jks` signs every Kavach Android release. Android only installs an update
+signed with the same key, so if the key is lost the apps can never be updated in place.
+Keep the `.jks` file and its password in a password manager or another safe place,
+never in git.
+
+Switching the phones from the Android Studio (debug) build to the release build is a
+one-time **uninstall + reinstall**, and Kavach Kid must be paired again afterwards.
+
+## Checks the workflow runs
+
+- Unit tests for every app (Gradle `testDebugUnitTest`, `npm test`).
+- `aapt2 dump badging` (package and version) and `apksigner verify --print-certs` on each APK.
+- Run summary table: file, signing key (release / debug), Firebase config (real / placeholder).

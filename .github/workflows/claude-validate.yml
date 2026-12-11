@@ -1,0 +1,47 @@
+name: claude-validate
+
+# Structure checks for Claude's apps, scoped to the Claude/ folder.
+
+on:
+  pull_request:
+    paths:
+      - "Claude/**"
+      - ".github/workflows/claude-validate.yml"
+  push:
+    branches: [main]
+    paths:
+      - "Claude/**"
+      - ".github/workflows/claude-validate.yml"
+
+jobs:
+  structure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Required files present
+        run: |
+          set -e
+          required="Claude/README.md Claude/docs/DESIGN.md Claude/docs/DATA_MODEL.md Claude/docs/SECURITY.md Claude/firebase.json Claude/firebase/firestore.rules Claude/firebase/firestore.indexes.json Claude/android/sender/README.md Claude/android/receiver/README.md Claude/windows/receiver/README.md"
+          for f in $required; do
+            if [ -f "$f" ]; then
+              echo "ok: $f"
+            else
+              echo "missing: $f"
+              exit 1
+            fi
+          done
+
+      - name: JSON files are valid
+        run: |
+          python3 -c "import json; json.load(open('Claude/firebase/firestore.indexes.json')); print('firestore.indexes.json: valid JSON')"
+          python3 -c "import json; json.load(open('Claude/firebase.json')); print('firebase.json: valid JSON')"
+
+      - name: Firestore rules header present
+        run: |
+          if grep -q "rules_version" Claude/firebase/firestore.rules; then
+            echo "firestore.rules: rules_version present"
+          else
+            echo "firestore.rules: rules_version missing"
+            exit 1
+          fi
