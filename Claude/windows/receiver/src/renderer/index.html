@@ -64,9 +64,22 @@
       <button class="tab" data-tab="location">Location</button>
     </div>
 
-    <section id="panel-sms" class="panel">
+    <section id="panel-sms" class="panel sms-panel">
+      <div class="sms-bar">
+        <div class="seg" role="group" aria-label="SMS view">
+          <button id="smsModeThreads" class="seg-btn active">Conversations</button>
+          <button id="smsModeAll" class="seg-btn">All messages</button>
+        </div>
+      </div>
       <div id="smsEmpty" class="muted pad"></div>
-      <ul id="smsList" class="feed"></ul>
+      <div id="smsThreadsView" class="threads">
+        <ul id="threadList" class="thread-list"></ul>
+        <div class="convo">
+          <div id="convoHead" class="convo-head"></div>
+          <div id="convoBody" class="convo-body"></div>
+        </div>
+      </div>
+      <ul id="smsList" class="feed" hidden></ul>
     </section>
 
     <section id="panel-calls" class="panel" hidden>

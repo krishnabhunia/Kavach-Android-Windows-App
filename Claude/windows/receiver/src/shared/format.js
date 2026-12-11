@@ -89,7 +89,58 @@ function locateStatus(status) {
   return '';
 }
 
+/**
+ * Conversation key for an SMS address, so one contact's messages group into one
+ * thread however the phone wrote the number:
+ *  - phone numbers -> last 10 digits ("+91 98000 00000" == "09800000000")
+ *  - Indian sender IDs drop the operator prefix and suffix ("VM-HDFCBK-S" == "AX-HDFCBK")
+ *  - anything else -> lower-cased, spaces removed; blank -> "unknown"
+ */
+function threadKey(address) {
+  const a = (address || '').trim();
+  if (a === '') return 'unknown';
+  if (/^[+\d\s\-().]+$/.test(a) && /\d/.test(a)) {
+    const digits = a.replace(/\D/g, '');
+    return 'n:' + (digits.length > 10 ? digits.slice(-10) : digits);
+  }
+  const id = a.toUpperCase().replace(/^[A-Z]{2}-/, '').replace(/-[A-Z]$/, '');
+  return 's:' + id.toLowerCase().replace(/\s+/g, '');
+}
+
+/**
+ * Groups SMS ({ id, address, body, type, ts }) into conversations.
+ * Returns threads newest first; each has { key, address, count, lastTs, last,
+ * messages } with messages oldest first (chat order). ts null = pending, i.e. newest.
+ */
+function groupThreads(messages) {
+  const sortTs = (m) => (m.ts === null || m.ts === undefined ? Number.POSITIVE_INFINITY : m.ts);
+  const byKey = new Map();
+  for (const m of messages || []) {
+    const key = threadKey(m.address);
+    if (!byKey.has(key)) byKey.set(key, []);
+    byKey.get(key).push(m);
+  }
+  const threads = [];
+  for (const [key, list] of byKey) {
+    list.sort((a, b) => sortTs(a) - sortTs(b) || String(a.id).localeCompare(String(b.id)));
+    const last = list[list.length - 1];
+    threads.push({ key, address: counterpart(last.address), count: list.length, lastTs: last.ts ?? null, last, messages: list });
+  }
+  threads.sort((a, b) => sortTs(b.last) - sortTs(a.last) || a.key.localeCompare(b.key));
+  return threads;
+}
+
+/** One-line preview of a thread's last message, prefixed "You: " when the child sent it. */
+function threadSnippet(last, max = 60) {
+  const body = String((last && last.body) || '').replace(/\s+/g, ' ').trim();
+  const cut = body.length > max ? body.slice(0, max - 1) + '…' : body;
+  return (last && last.type === 'out' ? 'Sent: ' : '') + cut;
+}
+
 module.exports = {
+  threadKey,
+  groupThreads,
+  threadSnippet,
   PAIRING_ALPHABET,
   PAIRING_LENGTH,
   generatePairingCode,

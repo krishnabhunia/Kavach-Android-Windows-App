@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.firebase.auth.FirebaseAuth
@@ -11,11 +12,17 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.krishna.kavach.family.data.ChildDevice
 import com.krishna.kavach.family.data.FamilyRepo
 import com.krishna.kavach.family.data.PairingCode
+import com.krishna.kavach.family.data.SmsItem
+import com.krishna.kavach.family.data.SmsThreads
 import com.krishna.kavach.family.databinding.ActivityMainBinding
+import com.krishna.kavach.family.ui.BubbleAdapter
+import com.krishna.kavach.family.ui.ConvoRow
 import com.krishna.kavach.family.ui.SmsAdapter
+import com.krishna.kavach.family.ui.ThreadAdapter
 
 /**
- * Kavach Family, slice 1: sign in, pair a child, watch the child's SMS live.
+ * Kavach Family: sign in, pair a child, watch the child's SMS live, either as
+ * conversations (one per contact, chat bubbles) or as the flat "All" feed.
  * Calls, battery, map and Locate now arrive in later slices.
  */
 class MainActivity : AppCompatActivity() {
@@ -23,6 +30,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private val repo = FamilyRepo()
     private val smsAdapter = SmsAdapter()
+    private val threadAdapter = ThreadAdapter { openThread(it.key) }
+    private val bubbleAdapter = BubbleAdapter()
+
+    private var smsItems: List<SmsItem> = emptyList()
+    private var showThreads = true          // Conversations (default) vs All
+    private var openThreadKey: String? = null
+    private var restoredChildId: String? = null   // child shown before a rotation
+
+    // Back closes an open conversation before it leaves the app.
+    private val closeThreadOnBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = closeThread()
+    }
 
     private var devicesReg: ListenerRegistration? = null
     private var smsReg: ListenerRegistration? = null
@@ -43,7 +62,14 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         binding.smsList.layoutManager = LinearLayoutManager(this)
-        binding.smsList.adapter = smsAdapter
+        binding.smsList.adapter = threadAdapter
+        onBackPressedDispatcher.addCallback(this, closeThreadOnBack)
+        binding.convoBack.setOnClickListener { closeThread() }
+        binding.smsModeGroup.addOnButtonCheckedListener { _, id, checked ->
+            if (!checked) return@addOnButtonCheckedListener
+            showThreads = id == R.id.modeThreads
+            renderSms()
+        }
 
         binding.signInButton.setOnClickListener { authenticate(create = false) }
         binding.createButton.setOnClickListener { authenticate(create = true) }
@@ -60,7 +86,11 @@ class MainActivity : AppCompatActivity() {
         savedInstanceState?.let {
             activeCode = it.getString(KEY_CODE)
             pairedCountAtCode = it.getInt(KEY_PAIRED_COUNT)
+            showThreads = it.getBoolean(KEY_SHOW_THREADS, true)
+            openThreadKey = it.getString(KEY_OPEN_THREAD)
+            restoredChildId = it.getString(KEY_CHILD)
         }
+        binding.smsModeGroup.check(if (showThreads) R.id.modeThreads else R.id.modeAll)
         if (repo.uid() != null) showHome() else showAuth()
     }
 
@@ -79,6 +109,9 @@ class MainActivity : AppCompatActivity() {
         // Keep the live pairing code across rotation so it can still be retired.
         outState.putString(KEY_CODE, activeCode)
         outState.putInt(KEY_PAIRED_COUNT, pairedCountAtCode)
+        outState.putBoolean(KEY_SHOW_THREADS, showThreads)
+        outState.putString(KEY_OPEN_THREAD, openThreadKey)
+        outState.putString(KEY_CHILD, selectedChildId)
     }
 
     override fun onDestroy() {
@@ -139,7 +172,8 @@ class MainActivity : AppCompatActivity() {
         } else {
             binding.pairCode.visibility = View.GONE
         }
-        smsAdapter.submitList(emptyList())
+        smsItems = emptyList()
+        renderSms()
         devicesReg?.remove()
         devicesReg = repo.listenDevices(::onDevices, ::showError)
     }
@@ -164,12 +198,16 @@ class MainActivity : AppCompatActivity() {
             selectedChildId = null
             smsReg?.remove()
             smsReg = null
-            smsAdapter.submitList(emptyList())
+            smsItems = emptyList()
+            openThreadKey = null
+            renderSms()
             binding.emptyText.text = getString(R.string.no_children)
             binding.emptyText.visibility = View.VISIBLE
             return
         }
-        val keep = list.indexOfFirst { it.childId == selectedChildId }.takeIf { it >= 0 } ?: 0
+        val wanted = selectedChildId ?: restoredChildId
+        restoredChildId = null
+        val keep = list.indexOfFirst { it.childId == wanted }.takeIf { it >= 0 } ?: 0
         binding.deviceSpinner.setSelection(keep)
         selectChild(list[keep].childId)
     }
@@ -205,23 +243,76 @@ class MainActivity : AppCompatActivity() {
 
     private fun selectChild(childId: String) {
         if (childId == selectedChildId && smsReg != null) return
+        // A conversation from another child must not stay open (kept across rotation for the same child).
+        if (selectedChildId != null && childId != selectedChildId) openThreadKey = null
         selectedChildId = childId
         smsReg?.remove()
-        smsAdapter.submitList(emptyList())
+        smsItems = emptyList()
+        renderSms()
         binding.emptyText.text = getString(R.string.loading_sms)
         binding.emptyText.visibility = View.VISIBLE
         smsReg = repo.listenSms(childId, { items ->
             clearError()
-            smsAdapter.submitList(items)
+            smsItems = items
+            renderSms()
             binding.emptyText.text = getString(R.string.no_sms)
             binding.emptyText.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
         }, ::showError)
+    }
+
+    // --- Conversations ---
+
+    private fun openThread(key: String) {
+        openThreadKey = key
+        renderSms(scrollToEnd = true)
+    }
+
+    private fun closeThread() {
+        openThreadKey = null
+        renderSms()
+    }
+
+    /** Shows the SMS in the current mode: All feed, conversation list, or one open conversation. */
+    private fun renderSms(scrollToEnd: Boolean = false) {
+        val list = binding.smsList
+        if (!showThreads) {
+            showConvoHeader(null)
+            if (list.adapter !== smsAdapter) list.adapter = smsAdapter
+            smsAdapter.submitList(smsItems)
+            return
+        }
+        val threads = SmsThreads.group(smsItems)
+        val open = threads.firstOrNull { it.key == openThreadKey }
+        // Keep the key while the first snapshot is still loading; drop it once data shows it is gone.
+        if (open == null && smsItems.isNotEmpty()) openThreadKey = null
+        if (open == null) {
+            showConvoHeader(null)
+            if (list.adapter !== threadAdapter) list.adapter = threadAdapter
+            threadAdapter.submitList(threads)
+            return
+        }
+        showConvoHeader(getString(R.string.convo_title, open.address, open.count))
+        val wasAtEnd = !list.canScrollVertically(1)
+        val switched = list.adapter !== bubbleAdapter
+        if (switched) list.adapter = bubbleAdapter
+        val rows = ConvoRow.build(open.messages)
+        bubbleAdapter.submitList(rows) {
+            // Open at the newest message; follow new ones unless the parent scrolled up.
+            if (scrollToEnd || switched || wasAtEnd) list.scrollToPosition(rows.size - 1)
+        }
+    }
+
+    private fun showConvoHeader(title: String?) {
+        binding.convoHeader.visibility = if (title == null) View.GONE else View.VISIBLE
+        binding.convoTitle.text = title.orEmpty()
+        closeThreadOnBack.isEnabled = title != null
     }
 
     private fun stopListeners() {
         smsReg?.remove(); smsReg = null
         devicesReg?.remove(); devicesReg = null
         selectedChildId = null
+        openThreadKey = null
     }
 
     // --- Errors ---
@@ -238,5 +329,8 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val KEY_CODE = "active_pairing_code"
         private const val KEY_PAIRED_COUNT = "paired_count_at_code"
+        private const val KEY_SHOW_THREADS = "sms_show_threads"
+        private const val KEY_OPEN_THREAD = "sms_open_thread"
+        private const val KEY_CHILD = "selected_child"
     }
 }
