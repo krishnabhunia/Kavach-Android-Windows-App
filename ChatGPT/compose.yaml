@@ -1,0 +1,36 @@
+services:
+  relay:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    environment:
+      KAVACH_ADMIN_TOKEN: ${KAVACH_ADMIN_TOKEN:?Set a random administrator secret in .env}
+      KAVACH_STATE_DIR: /state
+    volumes:
+      - relay_state:/state
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      KAVACH_DOMAIN: ${KAVACH_DOMAIN:?Set the public relay hostname}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./server/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+    depends_on:
+      - relay
+volumes:
+  relay_state:
+  caddy_data:
+  caddy_config:

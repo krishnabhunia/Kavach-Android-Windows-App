@@ -1,0 +1,50 @@
+{
+  "title": "Kavach warning cleanup — existing PR #3",
+  "request_key": "kavach-pr3-warning-cleanup-2026-12-10",
+  "queue": "Q2 / issue #9",
+  "revision": "KW1-r1",
+  "version": "1.0.0",
+  "version_reason": "The PR is still the initial 1.0.0 release. Its current preview is 1.0.0-beta.6.1; repository automation will calculate the next beta suffix after implementation. Do not create a tag or stable release manually.",
+  "problem": "Current-head CI succeeds but reports 15 Android lint warnings (8 sender / 7 receiver), Windows API-set DLL packaging warnings, two Python dependency deprecations and deprecated Actions runtimes. They prevent the requested warning-free review gate. The only authorized branch is cgpt-kavach-sender-receivers.",
+  "recommendation": "Fix the specific diagnostics while preserving consent, visible sharing, sender-approved one-time location, encrypted storage, role boundaries and the single cross-platform release workflow. Update Android SDK/tooling, text resources and explicit backup rules; preserve durable storage acknowledgement; modernize compatible Python/packaging dependencies and Actions; verify the resulting packages and current-head CI before changing review status.",
+  "states": [
+    {"name": "Sender Home and onboarding", "description": "Keep the existing navy header, light cards, Home / Activity / Devices / Settings navigation, battery percentage and charging emphasis. Consent stays explicit; category switches default off. The displayed version and two Settings labels move to Android string resources, retaining their English wording and dynamic version. Review system-bar insets and large/small screens after the target-SDK update."},
+    {"name": "Settings", "description": "Retain the Include beta updates and Check for updates daily switches, encrypted GitHub token field and manual update action. Version remains generated automatically. The resource change makes the warned strings translatable without adding a new language or changing the layout."},
+    {"name": "Storage, backup and disconnect", "description": "Explicitly exclude app data from cloud backup and device-to-device extraction on modern Android, consistent with the existing no-backup policy. Forget clears credentials/settings durably before successful completion. Provider cursors advance only after the corresponding event is safely encrypted and queued. Disk-write failures must not be reported as success. Where synchronous commits are required, use tightly scoped, documented lint justification and verification rather than changing to unacknowledged writes."},
+    {"name": "Build and package success", "description": "Both Android roles pass JVM tests, lint and APK assembly; Windows passes offscreen UI/DPAPI checks, portable and installer builds. Inspect the packaged executable in an isolated/offscreen session. The single ZIP retains direct platform folders, generated versioned names and a source-linked hash manifest. Real missing libraries must fail validation; Windows API-set contracts must be handled by supported packaging tooling, without fake DLLs or blanket log filtering."},
+    {"name": "Failure or incomplete readiness", "description": "Leave the existing PR draft if required checks fail or readiness requirements remain incomplete. Preserve actionable diagnostics in CI and the PR. Keep preview signing visibly labelled and keep the stable-signing failure gate. Human review and merge remain separate from implementation; no auto-merge, main push or manual publishing."}
+  ],
+  "behaviors": [
+    {"trigger": "Android lint: OldTargetApi", "before": "compileSdk/targetSdk 35, AGP 8.9.2 and Gradle 8.11.1 trigger the old-target diagnostic.", "after": "Use Android API 37 with its supported AGP 9.1.1 / Gradle 9.3.1 / JDK 17 combination, retaining minSdk 30. Update SDK installation and relevant docs together; inspect compatibility and UI inset behavior."},
+    {"trigger": "Android lint: DataExtractionRules", "before": "allowBackup/fullBackupContent are false, but modern data-extraction exclusions are implicit.", "after": "Add explicit modern backup/device-transfer exclusions and retain legacy backup disabling; inspect merged manifests and sensitive-data exclusions for both roles."},
+    {"trigger": "Android lint: SetTextI18n", "before": "The version label and two update switches contain direct literal text.", "after": "Use named string resources and a formatted version resource. Preserve the displayed English wording and actual version."},
+    {"trigger": "Android lint: ApplySharedPref", "before": "Forget operations and sender cursor commits ignore the commit result. Existing encrypted writes already check acknowledgement.", "after": "Centralize durable commit acknowledgement and handle failure. Keep essential synchronous guarantees; justify only the specific intentional commit sites and verify ordering/failure paths."},
+    {"trigger": "Windows packaging diagnostics", "before": "PyInstaller 6.13.0 reports unresolved Windows API-set contracts while producing an EXE.", "after": "Use a current supported PyInstaller 6 toolchain, investigate remaining concrete diagnostics and smoke-test the actual EXE offscreen. Keep valid dependency discovery enabled."},
+    {"trigger": "Python deprecations", "before": "Starlette TestClient uses deprecated httpx fallback; the FastAPI telemetry import uses deprecated OpenTelemetry logging APIs.", "after": "Use the supported httpx2 test-client dependency and a mutually compatible FastAPI/OpenTelemetry version set. Lock resolved dependencies and keep relay security/behavior regression tests; update server requirements consistently."},
+    {"trigger": "Actions runtime deprecations", "before": "Checkout, Python, Java, Android/Gradle setup and artifact actions use old Node runtimes or deprecated versions.", "after": "Select verified supported action releases and exact commit pins; preserve permissions, credentials handling, events and publishing boundaries. Prefer runner-provided Android command-line tooling if a maintained Android setup action is unavailable."},
+    {"trigger": "Ready for review transition", "before": "PR #3 is draft with known warnings and owner readiness items.", "after": "After implementation, passing current-head verification, independent review and the required readiness evidence, mark the existing PR Ready for review and verify its unchanged head. Any remaining owner signing/setup/device gate stays explicit and blocks readiness where required."}
+  ],
+  "saved": [
+    "Keep the existing encrypted preferences/cache formats, encryption keys, relay API and protocol. No data migration or account mixing is planned.",
+    "Explicit backup exclusions reinforce the existing no-backup policy. Failed durable writes report failure rather than success.",
+    "Keep PR #3, the existing branch and Q1 history; retain a permanent Q2 row, issue #9 and this immutable design revision/hash."
+  ],
+  "side_effects": [
+    "Android build target and AGP/Gradle tooling change; minimum Android version remains API 30. Compatibility checks must cover sender foreground sharing, notifications and one-time location behavior.",
+    "Python dependency pins/lock, relay requirements and supported CI action versions change. Windows app layout and relay endpoints do not change.",
+    "The automatically triggered PR workflow may publish the next beta, as already configured. No manual publishing workflow, tag, release or merge is authorized.",
+    "Current production signing keys, relay hosting and physical-device acceptance are owner prerequisites; this design does not claim they have been provided."
+  ],
+  "acceptance": [
+    "Zero Android lint warnings/errors after root-cause fixes; any genuinely intentional synchronous write is narrowly justified and independently reviewed, with no lint baseline or global disable added.",
+    "Python tests run without the two existing deprecation warnings; no blanket warning filters. All relay security, updater, encryption, Windows offscreen UI and DPAPI tests pass.",
+    "Both Android flavor test/lint/build tasks and Windows portable/installer builds pass on the final head; verify remaining build diagnostics and the packaged Windows EXE in background.",
+    "Independent review has no unresolved actionable findings. Documentation, version automation, package manifest and final checked head agree.",
+    "Verify the single artifact/release ZIP layout, four binary hashes, manifest source commit and automatic beta tag/run linkage. macOS remains unimplemented/skipped.",
+    "Check current-head and applicable test-merge CI/checks, reviews and mergeability. Mark Ready only when required gates are satisfied; never merge or push main."
+  ],
+  "alternatives": [
+    {"name": "Focused compatibility and warning fixes", "recommended": true, "reason": "Addresses the observed warnings with explicit verification while keeping the existing product, storage and protocol design."},
+    {"name": "Broader Android and Windows framework refresh", "recommended": false, "reason": "A larger UI/framework rewrite could modernize more components, but would expand the design and regression scope beyond this warning cleanup request."}
+  ]
+}

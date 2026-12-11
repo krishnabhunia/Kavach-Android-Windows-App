@@ -1,41 +1,60 @@
-# === Android / Gradle ===
+# Python, tests, IDE and local generated files
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.spec
 *.iml
-.gradle/
-local.properties
 .idea/
+.vscode/
+*.swp
+*.log
+
+# Android and Gradle
+.gradle/
+**/build/
 build/
 captures/
 .externalNativeBuild/
 .cxx/
+local.properties
 *.apk
 *.aab
 *.keystore
 *.jks
+*.p12
+
+# Firebase JSON files outside version control. Claude's two tracked dummy
+# placeholders must never be replaced with real configuration in commits.
 google-services.json
-# Non-secret placeholder client config, committed so CI can build the app.
-# Replace with the real file (kept out of git) once the Firebase project exists.
 !Claude/android/sender/app/google-services.json
 !Claude/android/receiver/app/google-services.json
+firebase-config.json
+serviceAccountKey.json
 
-# === Node / Electron ===
+# Node, Electron and distribution
 node_modules/
 dist/
 out/
 npm-debug.log*
 yarn-error.log*
+
+# Local settings and credential material
 .env
 .env.*
+!.env.example
+state/
+sender-setup.json
+receiver-invite.json
 
-# === Firebase ===
+# Firebase and OS
 .firebase/
 firebase-debug.log
 *-debug.log
-serviceAccountKey.json
-
-# === OS / editor ===
 .DS_Store
 Thumbs.db
-*.swp
 
-# Kavach Desktop: per-PC Firebase web config (never committed)
-firebase-config.json
+# Local copies of signing material
+*kavach-signing-secrets*.txt
+*kavach-release*base64*.txt
