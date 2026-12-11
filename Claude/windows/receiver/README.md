@@ -5,7 +5,7 @@ Parent app for Windows. Part of the **first release** together with Kavach Kid
 
 **Stack:** Electron · Firebase Web SDK (Auth, Firestore) · Leaflet + OpenStreetMap
 
-**App id:** `com.krishna.kavach.desktop` · **Version:** 1.0.1 · **Delivery:** portable `KavachDesktop_1.0.1.exe` (no installer)
+**App id:** `com.krishna.kavach.desktop` · **Version:** same as `Claude/VERSION` (all Kavach apps share one version) · **Delivery (64-bit):** installer `windows-x64/KavachDesktop_<version>.exe` (per-user, no admin needed; Start menu + desktop shortcut; choose the folder) **or** portable `portable/KavachDesktop_<version>.exe` (runs without installing). Both keep the same settings and sign-in.
 
 ## What 1.0.0 does
 

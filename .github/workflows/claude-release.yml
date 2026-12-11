@@ -8,7 +8,8 @@ name: Claude Kavach - build and release
 # One workflow for every platform (project standard). It builds whatever code
 # exists - Android (Kavach Kid, Kavach Family) and Windows (Kavach Desktop);
 # macOS is skipped until a macOS app exists - and leaves exactly ONE artifact:
-#   Kavach_Claude_<version>.zip  ->  Android/  portable/  (windows-x64/, macOS/ later)
+#   Kavach_Claude_<version>.zip  ->  Android/  portable/  windows-x64/  (macOS/ later)
+# portable/ holds the no-install exe; windows-x64/ holds the 64-bit installer.
 # Each file inside is named <App>_<version>. All Kavach apps share ONE version,
 # Claude/VERSION: any change bumps it, and every app is rebuilt with it.
 #
@@ -214,16 +215,21 @@ jobs:
       - name: Unit tests
         run: npm test
 
-      - name: Build portable exe
+      - name: Build installer and portable exe (x64)
         run: npm run dist
 
       - name: Stage exe
         run: |
           VER=$(node -p "require('./package.json').version")
           OUT="$GITHUB_WORKSPACE/stage"
-          mkdir -p "$OUT/portable" "$OUT/_status"
+          ls -la dist/
+          mkdir -p "$OUT/portable" "$OUT/windows-x64" "$OUT/_status"
+          test -f "dist/KavachDesktop_${VER}.exe" || { echo "::error::portable exe missing"; exit 1; }
+          test -f "dist/KavachDesktop_Setup_${VER}.exe" || { echo "::error::installer exe missing"; exit 1; }
           cp "dist/KavachDesktop_${VER}.exe" "$OUT/portable/KavachDesktop_${VER}.exe"
-          echo "KavachDesktop_${VER}.exe|n/a|n/a" > "$OUT/_status/KavachDesktop.txt"
+          cp "dist/KavachDesktop_Setup_${VER}.exe" "$OUT/windows-x64/KavachDesktop_${VER}.exe"
+          echo "portable/KavachDesktop_${VER}.exe|n/a|n/a" > "$OUT/_status/KavachDesktop-portable.txt"
+          echo "windows-x64/KavachDesktop_${VER}.exe (installer)|n/a|n/a" > "$OUT/_status/KavachDesktop-x64.txt"
 
       - name: Upload part
         uses: actions/upload-artifact@v7
