@@ -12,7 +12,7 @@ never clash. This workflow is scoped to `Claude/**` and uses namespaced tags.
 | 2 | Push / merge to `main` | Artifact `Kavach_Claude_<VERSION>` and GitHub Release `claude-v<VERSION>` (only when releasable) |
 | 3 | Manual (Actions → Run workflow) | Beta build |
 
-**One version for every app.** `Claude/VERSION` (now **1.8.0**) is the only
+**One version for every app.** `Claude/VERSION` (now **1.10.0**) is the only
 version. Kavach Kid, Kavach Family and Kavach Desktop all build with it: Gradle
 reads it for `versionName` / `versionCode` (x×1,000,000 + y×1,000 + z), and
 `npm run sync-version` (run by every Desktop build) copies it into
@@ -70,3 +70,29 @@ one-time **uninstall + reinstall**, and Kavach Kid must be paired again afterwar
 - Unit tests for every app (Gradle `testDebugUnitTest`, `npm test`).
 - `aapt2 dump badging` (package and version) and `apksigner verify --print-certs` on each APK.
 - Run summary table: file, signing key (release / debug), Firebase config (real / placeholder).
+
+## In-app updates
+
+The Kavach repo is private, so the apps cannot download from its Releases.
+Every release is therefore **also** published to the public repo
+`krishnabhunia/kavach-releases` (binaries + `latest.json` only, no source):
+
+| SrNo. | App | How it updates |
+|---|---|---|
+| 1 | Kavach Kid, Kavach Family | **Updates** section: "Check for updates daily" (default on) + "Check for updates" / "Update to x.y.z". Downloads the APK (SHA-256 checked) and opens Android's installer. The first time, Android asks to allow "Install unknown apps" for the app. The daily check notifies once per new version (Kavach Kid: not in the no-notification sync mode). |
+| 2 | Kavach Desktop | Checks at start and every 6 h; a top-right **Update to vx.y.z** button appears only when a newer version exists. Installed app: downloads and runs the new installer. Portable app: downloads the new exe next to the old one and restarts into it. |
+
+Feed: `https://github.com/krishnabhunia/kavach-releases/releases/latest/download/latest.json`
+(written by `Claude/scripts/make_update_feed.py`).
+
+### One-time setup (Krishna)
+
+1. Create the **public** repo `krishnabhunia/kavach-releases` (empty; add a README if you like).
+2. GitHub → Settings → Developer settings → Fine-grained tokens → **Generate new token**:
+   repository access = only `kavach-releases`; permission **Contents: Read and write**.
+3. In `kavach-android-windows-app` → Settings → Secrets and variables → Actions →
+   **New repository secret** `KAVACH_RELEASES_TOKEN` = that token.
+
+Until the secret exists the release still publishes here; the workflow warns that
+the apps will not see the update. Android only installs an update signed with the
+same Kavach release key, so a feed can never swap in a foreign app.

@@ -26,8 +26,13 @@ import {
   setDoc,
   addDoc,
   deleteDoc,
-  serverTimestamp
+  serverTimestamp,
+  getDocsFromServer,
+  getDocFromServer,
+  writeBatch,
+  documentId
 } from 'firebase/firestore';
+import { MERGE_COLLECTIONS, planMerges, sameRecord } from '../shared/merge.js';
 import {
   generatePairingCode,
   smsDirection,
@@ -47,6 +52,12 @@ const CALL_LIMIT = 200;
 const LOCATION_LIMIT = 20;
 const MAX_CODE_ATTEMPTS = 3;
 const LOCATE_HINT_AFTER_MS = 60_000;
+// Firestore rules allow 20 document lookups per batch and the merge-copy rule
+// needs 3 per write (new record, old record, old document): at most 6 writes.
+const MERGE_BATCH = 6;
+const MERGE_PAGE = 50;
+const MERGE_RETRY_MS = 30_000;
+const UPDATE_CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 
 const $ = (id) => document.getElementById(id);
 
@@ -68,7 +79,8 @@ const state = {
   smsMode: 'threads',   // 'threads' (Conversations) or 'all'
   openThread: null,     // key of the conversation shown on the right
   convoScrollPending: false, // scroll to the newest message once the SMS tab is visible
-  convoAtBottom: true       // was the reader at the newest message (measured while visible)
+  convoAtBottom: true,      // was the reader at the newest message (measured while visible)
+  merge: { running: false, gen: 0, retryAt: 0, retryTimer: null, blocked: new Set() }
 };
 
 // ---------- small helpers ----------
@@ -132,6 +144,7 @@ function stop(key) {
 
 function stopAll() {
   Object.keys(state.unsub).forEach(stop);
+  state.merge.gen++; // stops a running duplicate merge at its next step
 }
 
 function storeGet(key) {
@@ -145,6 +158,41 @@ function storeSet(key, value) {
   } catch (e) { log('localStorage', e); }
 }
 
+// ---------- updates ----------
+
+// Checks the public kavach-releases feed at start-up and every 6 hours. The
+// top-right "Update to x.y.z" button appears only when a newer version exists.
+function setupUpdates() {
+  if (!window.kavach.checkUpdate) return;
+  window.kavach.onUpdateStatus((text) => showUpdateStatus(text));
+  $('updateButton').addEventListener('click', async () => {
+    $('updateButton').disabled = true;
+    const r = await window.kavach.applyUpdate().catch((e) => ({ ok: false, error: String(e) }));
+    if (!r.ok) {
+      showUpdateStatus(r.error || 'Update failed.');
+      $('updateButton').disabled = false;
+    }
+  });
+  checkForUpdate();
+  setInterval(checkForUpdate, UPDATE_CHECK_EVERY_MS);
+}
+
+async function checkForUpdate() {
+  try {
+    const r = await window.kavach.checkUpdate();
+    if (r.error) log('Update check', r.error);
+    $('updateButton').textContent = r.available ? 'Update to v' + r.version : '';
+    show('updateButton', !!r.available);
+  } catch (e) {
+    log('Update check failed', e);
+  }
+}
+
+function showUpdateStatus(text) {
+  $('updateStatus').textContent = text;
+  show('updateStatus', !!text);
+}
+
 // ---------- start-up ----------
 
 async function start() {
@@ -153,6 +201,7 @@ async function start() {
   } catch (e) { log('version', e); }
 
   wireUi();
+  setupUpdates();
 
   let result;
   try {
@@ -310,6 +359,7 @@ function onDevices(snap) {
   }
 
   state.devices = list;
+  maybeMergeDuplicates(list);
   const select = $('deviceSelect');
   select.replaceChildren(...list.map((d) => {
     const opt = el('option', null, d.data.name || d.childId.slice(0, 8));
@@ -329,6 +379,143 @@ function onDevices(snap) {
   select.value = keep;
   selectChild(keep);
   renderDeviceInfo();
+}
+
+// ---------- duplicate pairing merge ----------
+
+/**
+ * The same phone paired again gets a new device record. Move the old record's
+ * history into the newest one and delete the old record (see merge.js for how
+ * duplicates are recognised). Runs by itself; safe to interrupt and re-run.
+ */
+function maybeMergeDuplicates(list) {
+  const m = state.merge;
+  if (m.running || !state.user || !state.db) return;
+  if (Date.now() < m.retryAt) {
+    clearTimeout(m.retryTimer);
+    m.retryTimer = setTimeout(() => maybeMergeDuplicates(state.devices), m.retryAt - Date.now() + 500);
+    return;
+  }
+  const plan = planMerges(list.map((d) => ({
+    id: d.childId,
+    hwId: d.data.hwId || null,
+    name: d.data.name || '',
+    pairedAt: tsMillis(d.data.pairedAt),
+    lastSeen: tsMillis(d.data.lastSeen)
+  }))).filter((p) => !m.blocked.has(p.from + '>' + p.into));
+  if (plan.length === 0) { if (m.blocked.size === 0) setMergeStatus(''); return; }
+  m.running = true;
+  const gen = m.gen;
+  const uid = state.user && state.user.uid;
+  let merged = 0;
+  let failedStep = null;
+  (async () => {
+    for (const step of plan) {
+      failedStep = step;
+      if (gen !== state.merge.gen || !state.user || state.user.uid !== uid) return;
+      const name = (list.find((d) => d.childId === step.into) || {}).data?.name || 'the child phone';
+      setMergeStatus('Merging an older pairing of ' + name + ' into the current one…');
+      if (await mergeDevice(step.from, step.into, () => gen === state.merge.gen)) merged++;
+    }
+    setMergeStatus('');
+  })().then(() => {
+    // Pairings that arrived while this merge ran were ignored (running): plan again.
+    // Only after real work, so a stale list (old record already gone) cannot loop.
+    if (merged > 0 && gen === state.merge.gen) setTimeout(() => maybeMergeDuplicates(state.devices), 0);
+  }, (e) => {
+    log('Duplicate merge failed', e);
+    if (e && e.conflict && failedStep) {
+      // Not something a retry fixes: leave this pair alone for this session.
+      state.merge.blocked.add(failedStep.from + '>' + failedStep.into);
+      setMergeStatus('Merging an older pairing stopped: ' + e.message);
+      if (gen === state.merge.gen) setTimeout(() => maybeMergeDuplicates(state.devices), 0); // other pairs
+      return;
+    }
+    state.merge.retryAt = Date.now() + MERGE_RETRY_MS;
+    setMergeStatus(describe('Merging an older pairing', e) + ' Will retry in 30 s.');
+    clearTimeout(state.merge.retryTimer);
+    state.merge.retryTimer = setTimeout(() => { if (gen === state.merge.gen) maybeMergeDuplicates(state.devices); }, MERGE_RETRY_MS + 500);
+  }).finally(() => { state.merge.running = false; });
+}
+
+function setMergeStatus(text) {
+  $('mergeStatus').textContent = text;
+  show('mergeStatus', !!text);
+}
+
+/**
+ * Cross-client safety (Family and Desktop may both be merging): the source is
+ * marked mergedInto first, and after every copied page the target is re-read.
+ * If the target is gone or is itself being merged away, the page is NOT
+ * deleted from the source - it stays there and is copied to the right record
+ * on the next run - so no history can end up under a deleted record.
+ */
+async function assertTargetStays(into) {
+  const t = await getDocFromServer(doc(state.db, 'devices', into));
+  if (!t.exists() || t.data().mergedInto) {
+    throw new Error('the newest pairing changed while merging; will re-check');
+  }
+}
+
+class MergeConflict extends Error {
+  constructor(n) {
+    super(n + ' record(s) under the new pairing differ from the old ones, so the older pairing was kept as it is.');
+    this.conflict = true;
+  }
+}
+
+/** Returns false when there was nothing to do (the old record is already gone). */
+async function mergeDevice(from, into, alive) {
+  let source;
+  try {
+    source = await getDocFromServer(doc(state.db, 'devices', from));
+  } catch (e) {
+    // The read rule checks the record's own ownerUid, so a deleted record reads as permission-denied.
+    if (e && e.code === 'permission-denied') return false;
+    throw e;
+  }
+  if (!source.exists()) return false;
+  await assertTargetStays(into);
+  await setDoc(doc(state.db, 'devices', from), { mergedInto: into }, { merge: true });
+  for (const coll of MERGE_COLLECTIONS) {
+    const src = collection(state.db, 'devices', from, coll);
+    const dst = collection(state.db, 'devices', into, coll);
+    for (;;) {
+      if (!alive()) return false;
+      // Server reads only: a cached page could miss records, and the old
+      // record is deleted at the end.
+      const page = await getDocsFromServer(query(src, orderBy(documentId()), limit(MERGE_PAGE)));
+      if (page.empty) break;
+      const ids = page.docs.map((d) => d.id);
+      const present = new Map();
+      for (let i = 0; i < ids.length; i += 30) {
+        const found = await getDocsFromServer(query(dst, where(documentId(), 'in', ids.slice(i, i + 30))));
+        found.docs.forEach((d) => present.set(d.id, d.data()));
+      }
+      // An id already under the new pairing counts as moved only if its data is
+      // identical; otherwise stop and keep the old history (never delete it in
+      // favour of a record that says something else).
+      const differing = page.docs.filter((d) => present.has(d.id) && !sameRecord(d.data(), present.get(d.id)));
+      if (differing.length) throw new MergeConflict(differing.length);
+      const copies = page.docs.filter((d) => !present.has(d.id));
+      await commitInBatches(copies, (b, d) => b.set(doc(dst, d.id), { ...d.data(), mergedFrom: from }));
+      await assertTargetStays(into);
+      await commitInBatches(page.docs, (b, d) => b.delete(d.ref));
+    }
+  }
+  if (!alive()) return false;
+  await deleteDoc(doc(state.db, 'devices', from));
+  return true;
+}
+
+async function commitInBatches(docs, add) {
+  const jobs = [];
+  for (let i = 0; i < docs.length; i += MERGE_BATCH) {
+    const b = writeBatch(state.db);
+    docs.slice(i, i + MERGE_BATCH).forEach((d) => add(b, d));
+    jobs.push(b.commit());
+  }
+  await Promise.all(jobs);
 }
 
 function currentDevice() {

@@ -23,6 +23,13 @@
         android:textColor="@color/kavach_error"
         android:visibility="gone" />
 
+    <!-- Updates (folded one-line header), filled in by the shared UpdatePanel -->
+    <LinearLayout
+        android:id="@+id/updatesContainer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical" />
+
     <!-- Sign in / create account -->
     <LinearLayout
         android:id="@+id/authGroup"
@@ -115,6 +122,14 @@
             android:textColor="@color/kavach_ink"
             android:textIsSelectable="true"
             android:textSize="16sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/mergeStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:textColor="@color/kavach_muted"
             android:visibility="gone" />
 
         <LinearLayout

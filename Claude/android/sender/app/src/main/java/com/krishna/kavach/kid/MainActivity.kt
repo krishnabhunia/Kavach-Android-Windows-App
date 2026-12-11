@@ -19,12 +19,15 @@ import com.krishna.kavach.kid.data.FirebaseRepo
 import com.krishna.kavach.kid.sync.SentSmsSync
 import com.krishna.kavach.kid.sync.SyncMode
 import com.krishna.kavach.kid.databinding.ActivityMainBinding
+import com.krishna.kavach.update.UpdatePanel
+import com.krishna.kavach.update.UpdatePrefs
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private val repo = FirebaseRepo()
     private var batteryReceiver: BatteryReceiver? = null
+    private lateinit var updates: UpdatePanel
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
@@ -37,6 +40,7 @@ class MainActivity : AppCompatActivity() {
         requestPermissions()
         startSignIn()
         setupSyncModeUi()
+        updates = UpdatePanel(this, binding.updatesContainer, APP_KEY, getString(R.string.app_name))
 
         binding.pairButton.setOnClickListener {
             val code = binding.codeInput.text.toString().trim()
@@ -79,6 +83,8 @@ class MainActivity : AppCompatActivity() {
         batteryReceiver = BatteryReceiver.register(this)
         // Start/stop the chosen sync mode, and catch up on sent SMS in the background.
         SyncMode.apply(this)
+        syncUpdateNotifications()
+        updates.onStart()
         if (SentSmsSync.hasPermission(this)) {
             Thread { runCatching { SentSmsSync.run(this) } }.start()
         }
@@ -87,6 +93,10 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("HardwareIds")
     private fun androidId(): String? =
         runCatching { Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) }.getOrNull()
+
+    /** "No notification" sync mode also silences the update notification. */
+    private fun syncUpdateNotifications() =
+        UpdatePrefs.setMayNotify(this, SyncMode.load(this) == SyncMode.REALTIME)
 
     private fun setupSyncModeUi() {
         val saved = SyncMode.load(this)
@@ -97,6 +107,7 @@ class MainActivity : AppCompatActivity() {
             val mode = if (id == R.id.syncPeriodic) SyncMode.PERIODIC else SyncMode.REALTIME
             SyncMode.save(this, mode)
             SyncMode.apply(this)
+            syncUpdateNotifications()
             binding.syncModeHint.text = getString(
                 if (mode == SyncMode.REALTIME) R.string.sync_hint_realtime else R.string.sync_hint_periodic
             )
@@ -158,5 +169,6 @@ class MainActivity : AppCompatActivity() {
 
     private companion object {
         const val TAG = "KavachMain"
+        const val APP_KEY = "KavachKid"   // name in the update feed (latest.json)
     }
 }

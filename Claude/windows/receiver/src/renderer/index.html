@@ -12,6 +12,8 @@
   <header class="topbar">
     <div class="brand">Kavach Desktop <span id="version" class="muted"></span></div>
     <div class="who">
+      <span id="updateStatus" class="muted" hidden></span>
+      <button id="updateButton" class="primary" hidden></button>
       <span id="signedInAs" class="muted"></span>
       <button id="signOutButton" class="link" hidden>Sign out</button>
     </div>
@@ -56,6 +58,7 @@
       <button id="pairButton">Pair a child phone</button>
     </div>
     <div id="pairCode" class="pair" hidden></div>
+    <div id="mergeStatus" class="pair muted" hidden></div>
     <div id="emptyDevices" class="muted pad" hidden>No child phone paired yet. Click "Pair a child phone".</div>
 
     <div id="tabs" class="tabs">

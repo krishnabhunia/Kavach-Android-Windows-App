@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Kavach Firestore security rules (v1).
+// Kavach Firestore security rules (v2: duplicate-pairing merge).
 //
 // Model:
 //   devices/{childId} is one paired child device. The doc records:
@@ -31,6 +31,31 @@ service cloud.firestore {
 
     function isDevice(childId) {
       return isSignedIn() && request.auth.uid == deviceData(childId).deviceUid;
+    }
+
+    // A parent copying a re-paired phone's history from its old record into
+    // the new one (duplicate-pairing merge). Allowed only when ALL hold:
+    //  - the parent owns both records,
+    //  - both records carry the same non-empty hwId (same physical phone),
+    //  - the old record is marked mergedInto = this record,
+    //  - the new document is an exact copy of the old record's document with
+    //    the same id, plus only the mergedFrom field.
+    // So a parent can move real history, never invent telemetry.
+    // Document lookups: this record, the old record, the old document (3).
+    function isMergeCopy(childId, coll, docId) {
+      let src = request.resource.data.mergedFrom;
+      let dst = deviceData(childId);
+      return src is string
+             && src != childId
+             && isOwner(childId)
+             && deviceData(src).ownerUid == request.auth.uid
+             && deviceData(src).get('mergedInto', '') == childId
+             && dst.get('hwId', '') is string
+             && dst.get('hwId', '') != ''
+             && deviceData(src).get('hwId', '') == dst.get('hwId', '')
+             && request.resource.data.diff(
+                  get(/databases/$(database)/documents/devices/$(src)/$(coll)/$(docId)).data
+                ).affectedKeys().hasOnly(['mergedFrom']);
     }
 
     // --- Device record ---
@@ -70,7 +95,8 @@ service cloud.firestore {
       // --- Telemetry: sms, calls, locations (NOT commands) ---
       match /{coll}/{docId} {
         allow read: if isOwner(childId);
-        allow create, update: if coll != 'commands' && isDevice(childId);
+        allow create: if coll != 'commands' && (isDevice(childId) || isMergeCopy(childId, coll, docId));
+        allow update: if coll != 'commands' && isDevice(childId);
         // The owning parent may delete telemetry, so a re-paired phone's old
         // records can be merged into the new device and the old ones removed.
         allow delete: if coll != 'commands' && isOwner(childId);

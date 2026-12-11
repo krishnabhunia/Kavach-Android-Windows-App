@@ -7,7 +7,7 @@ device record keyed by `childId`.
 
 | Path | Fields | Written by | Read by |
 |------|--------|-----------|---------|
-| `devices/{childId}` | `name`, `ownerUid`, `deviceUid`, `fcmToken`, `lastSeen`, `battery` | Child + Parent | Parent |
+| `devices/{childId}` | `name`, `ownerUid`, `deviceUid`, `hwId` (Android ID), `pairedAt`, `fcmToken`, `lastSeen`, `battery` | Child + Parent | Parent |
 | `devices/{childId}/sms/{id}` | `address`, `body`, `type` (in/out), `ts` | Child | Parent |
 | `devices/{childId}/calls/{id}` | `number`, `type` (in/out/missed), `duration`, `ts` | Child | Parent |
 | `devices/{childId}/locations/{id}` | `lat`, `lng`, `accuracy`, `ts` | Child | Parent |
@@ -47,3 +47,30 @@ A parent generates a pairing code; the child enters it once. This binds
 `devices/{childId}.ownerUid` to the parent account and
 `devices/{childId}.deviceUid` to the child device's auth uid. From then on the
 security rules (see [`SECURITY.md`](SECURITY.md)) enforce the relationship.
+
+## Duplicate pairing merge
+
+Pairing the same phone again (reinstall, cleared data) creates a new
+`devices/{childId}` record. Kavach Family and Kavach Desktop find duplicates
+automatically and merge them (`merge.js` / `DeviceMerge.kt`, same rules):
+
+- Only records with the **same `hwId`** (Android ID — unchanged by a reinstall)
+  are one phone: every older record merges into the newest (`pairedAt`, else
+  `lastSeen`). Records without `hwId` (from before Kavach Kid 1.6.0) are never
+  merged automatically — a model-name match cannot prove it is the same phone.
+
+Merging:
+
+1. Re-read the target from the server; stop if it is gone or itself has `mergedInto`.
+2. Mark the source `mergedInto = <target>`.
+3. For `sms`, `calls`, `locations`, page by page: server read → ids already in
+   the target must hold **identical** data (else the merge stops and the old
+   record is kept — a record the new install wrote never replaces real history)
+   → copy the rest with `mergedFrom = <source>` → re-check the target (as in 1)
+   → delete the copied page from the source.
+4. Delete the source record.
+
+If the target changes mid-way (another parent app is merging it into a newer
+pairing), the page is not deleted from the source, so no history is stranded;
+the next run copies it to the right record. Safe to interrupt and re-run.
+`commands` are not moved.
