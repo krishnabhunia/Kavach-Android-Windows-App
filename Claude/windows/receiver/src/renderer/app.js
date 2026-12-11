@@ -79,6 +79,7 @@ const state = {
   smsMode: 'threads',   // 'threads' (Conversations) or 'all'
   openThread: null,     // key of the conversation shown on the right
   convoScrollPending: false, // scroll to the newest message once the SMS tab is visible
+  convoAtBottom: true,      // was the reader at the newest message (measured while visible)
   merge: { running: false, gen: 0, retryAt: 0, retryTimer: null }
 };
 
@@ -269,6 +270,9 @@ function wireUi() {
   $('locateButton').addEventListener('click', locateNow);
   $('smsModeThreads').addEventListener('click', () => setSmsMode('threads'));
   $('smsModeAll').addEventListener('click', () => setSmsMode('all'));
+  $('convoBody').addEventListener('scroll', () => {
+    if (!$('panel-sms').hidden) state.convoAtBottom = isConvoAtBottom();
+  });
 
   document.querySelectorAll('.tab').forEach((tab) => {
     tab.addEventListener('click', () => selectTab(tab.dataset.tab));
@@ -403,15 +407,20 @@ function maybeMergeDuplicates(list) {
   m.running = true;
   const gen = m.gen;
   const uid = state.user && state.user.uid;
+  let merged = 0;
   (async () => {
     for (const step of plan) {
       if (gen !== state.merge.gen || !state.user || state.user.uid !== uid) return;
       const name = (list.find((d) => d.childId === step.into) || {}).data?.name || 'the child phone';
       setMergeStatus('Merging an older pairing of ' + name + ' into the current one…');
-      await mergeDevice(step.from, step.into, () => gen === state.merge.gen);
+      if (await mergeDevice(step.from, step.into, () => gen === state.merge.gen)) merged++;
     }
     setMergeStatus('');
-  })().catch((e) => {
+  })().then(() => {
+    // Pairings that arrived while this merge ran were ignored (running): plan again.
+    // Only after real work, so a stale list (old record already gone) cannot loop.
+    if (merged > 0 && gen === state.merge.gen) setTimeout(() => maybeMergeDuplicates(state.devices), 0);
+  }, (e) => {
     log('Duplicate merge failed', e);
     state.merge.retryAt = Date.now() + MERGE_RETRY_MS;
     setMergeStatus(describe('Merging an older pairing', e) + ' Will retry in 30 s.');
@@ -439,14 +448,24 @@ async function assertTargetStays(into) {
   }
 }
 
+/** Returns false when there was nothing to do (the old record is already gone). */
 async function mergeDevice(from, into, alive) {
+  let source;
+  try {
+    source = await getDocFromServer(doc(state.db, 'devices', from));
+  } catch (e) {
+    // The read rule checks the record's own ownerUid, so a deleted record reads as permission-denied.
+    if (e && e.code === 'permission-denied') return false;
+    throw e;
+  }
+  if (!source.exists()) return false;
   await assertTargetStays(into);
   await setDoc(doc(state.db, 'devices', from), { mergedInto: into }, { merge: true });
   for (const coll of MERGE_COLLECTIONS) {
     const src = collection(state.db, 'devices', from, coll);
     const dst = collection(state.db, 'devices', into, coll);
     for (;;) {
-      if (!alive()) return;
+      if (!alive()) return false;
       // Server reads only: a cached page could miss records, and the old
       // record is deleted at the end.
       const page = await getDocsFromServer(query(src, orderBy(documentId()), limit(MERGE_PAGE)));
@@ -463,8 +482,9 @@ async function mergeDevice(from, into, alive) {
       await commitInBatches(page.docs, (b, d) => b.delete(d.ref));
     }
   }
-  if (!alive()) return;
+  if (!alive()) return false;
   await deleteDoc(doc(state.db, 'devices', from));
+  return true;
 }
 
 async function commitInBatches(docs, add) {
@@ -675,7 +695,8 @@ function renderConversation(thread) {
     return;
   }
   const sameThread = body.dataset.key === thread.key;
-  const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
+  // A hidden tab measures 0 everywhere, so use what was measured while it was visible.
+  const atBottom = $('panel-sms').hidden ? state.convoAtBottom : isConvoAtBottom();
   $('convoHead').textContent = thread.address + ' · ' + thread.count + (thread.count === 1 ? ' message' : ' messages');
   const nodes = [];
   let lastDay = null;
@@ -692,8 +713,13 @@ function renderConversation(thread) {
   // A hidden SMS tab has no layout (scrollHeight 0), so scroll when it is shown.
   if (!sameThread || atBottom || state.convoScrollPending) {
     if ($('panel-sms').hidden) state.convoScrollPending = true;
-    else { body.scrollTop = body.scrollHeight; state.convoScrollPending = false; }
+    else { body.scrollTop = body.scrollHeight; state.convoScrollPending = false; state.convoAtBottom = true; }
   }
+}
+
+function isConvoAtBottom() {
+  const body = $('convoBody');
+  return body.scrollHeight - body.scrollTop - body.clientHeight < 40;
 }
 
 function renderCalls(snap) {
@@ -817,6 +843,7 @@ function selectTab(name) {
     const body = $('convoBody');
     body.scrollTop = body.scrollHeight;
     state.convoScrollPending = false;
+    state.convoAtBottom = true;
   }
   if (name === 'location') {
     ensureMap();
