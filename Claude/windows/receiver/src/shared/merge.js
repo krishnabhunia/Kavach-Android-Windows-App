@@ -9,7 +9,7 @@
  *
  * Only records with the SAME hwId (Android ID - unchanged by a reinstall) are
  * treated as one phone: every older one merges into the newest (latest
- * pairedAt, else lastSeen). Records without hwId (written before Kavach Kid
+ * pairedAt, which only the server sets). Records without hwId (written before Kavach Kid
  * 1.6.0) are never merged automatically - a name match cannot prove it is the
  * same phone. They get an hwId as soon as that install runs Kavach Kid 1.6.0+.
  *
@@ -18,10 +18,11 @@
  */
 const MERGE_COLLECTIONS = ['sms', 'calls', 'locations'];
 
+// Only pairedAt counts: the Firestore rules let the server alone set it (at
+// pairing) and never change it, whereas lastSeen is written by the phone. A
+// record without pairedAt sorts oldest.
 function recency(d) {
-  if (typeof d.pairedAt === 'number') return d.pairedAt;
-  if (typeof d.lastSeen === 'number') return d.lastSeen;
-  return 0;
+  return typeof d.pairedAt === 'number' ? d.pairedAt : 0;
 }
 
 function newestFirst(a, b) {
