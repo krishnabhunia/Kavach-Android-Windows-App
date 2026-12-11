@@ -1,23 +1,54 @@
 # Kavach Desktop — Windows Receiver (parent's PC)
 
-> **Legacy scaffold — not the current build.** The active receiver uses Python/PySide6 and lives in [`windows/app.py`](../app.py); this is an older Electron/Firebase plan.
+> **Independent Electron/Firebase app from main.** This directory contains an actual Windows receiver and tests. It is retained and unit-tested in the unified workflow, but the current PR's release ZIP packages the *different* PySide6 HTTPS receiver at `windows/app.py`. They cannot pair with each other's sender.
 
-Desktop app showing the same live feed, map and "Locate now" as the Android
-receiver. Uses Firestore real-time listeners — no FCM needed on desktop.
 
-**Stack:** Electron · Firebase Web SDK · Leaflet/Maps
+Parent app for Windows. Part of the **first release** together with Kavach Kid
+(Android sender).
 
-**App id:** `com.krishna.kavach.desktop`
+**Stack:** Electron · Firebase Web SDK (Auth, Firestore) · Leaflet + OpenStreetMap
 
-## Planned components
+**App id:** `com.krishna.kavach.desktop` · **Version:** 1.0.1 · **Delivery:** portable `KavachDesktop_1.0.1.exe` (no installer)
 
-| Module | Role |
-|--------|------|
-| `main.js` | Electron window, tray icon, auto-start |
-| `firebase.js` | Auth + Firestore `onSnapshot` listeners |
-| `feed.js` | Live SMS + call + battery stream |
-| `map.js` | Latest + history pins |
-| `locate.js` | Write command doc, await location |
-| `notifier.js` | Desktop toast on new events |
+## What 1.0.0 does
 
-Code lands in Phase 5. See [`../../docs/DESIGN.md`](../../docs/DESIGN.md).
+| SrNo. | Feature | Source in Firestore |
+|-------|---------|---------------------|
+| 1 | Email + password sign-in (same parent account as the phone apps) | Firebase Auth |
+| 2 | Pairing code (6 characters, no look-alikes), retired once a child pairs | `pairingCodes/{code}` |
+| 3 | Child picker, battery level / charging, last seen | `devices/{childId}` |
+| 4 | Live SMS feed, newest first | `devices/{childId}/sms` |
+| 5 | Live call log (type, number, duration, time) | `devices/{childId}/calls` |
+| 6 | Locate now + map (latest fix with accuracy circle, last 20 fixes) | `devices/{childId}/commands`, `locations` |
+
+## First run on a PC
+
+1. Firebase console → Project settings → Your apps → **Add app → Web**, then copy the `firebaseConfig` object.
+2. Start `KavachDesktop_1.0.1.exe` and paste the config (saved once per PC in the app's data folder).
+   Alternative: put it as `firebase-config.json` next to the `.exe`.
+3. Sign in with the parent account (Authentication → **Email/Password** must be enabled).
+
+## Locate now — how the phone is woken
+
+The button writes a `commands` document (`type: locate`, `status: pending`). Kavach Kid
+answers when it receives the FCM wake-up push for that command. Something has to send
+that push — see the open decision in the PR / issue for this release.
+
+## Develop
+
+```bash
+npm ci
+npm test              # unit tests for formatting, pairing codes, config parsing
+npm start             # bundle the renderer and open the app
+npm run dist          # build dist/KavachDesktop_<version>.exe (on Windows)
+```
+
+| File | Role |
+|------|------|
+| `src/main.js` | Window, single instance, Firebase config file, map-tile request headers |
+| `src/preload.js` | The only bridge to the page (config + version) |
+| `src/renderer/app.js` | Firebase Auth + Firestore listeners, feeds, pairing, Locate now, map |
+| `src/shared/format.js` | Pure formatting + pairing helpers (tested) |
+| `src/shared/config.js` | Firebase web-config parser (tested) |
+
+See [`../../docs/DESIGN.md`](../../docs/DESIGN.md).

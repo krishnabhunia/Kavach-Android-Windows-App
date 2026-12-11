@@ -1,6 +1,7 @@
 # Kavach Kid — Android Sender (child's phone)
 
-> **Legacy scaffold — not the current build.** This Kotlin/Firebase proof-of-concept is retained for reference, not packaged. The active Sender lives in [`android/app/`](../app/).
+> **Independent Kotlin/Firebase app from main.** This directory contains actual source code, not just a scaffold. It is retained and validated alongside the Java Android/Python Windows HTTPS implementation from PR #3. It is **not** packaged with the current HTTPS beta; its pairing and backend are not interchangeable with that beta.
+
 
 Captures SMS, call log, battery/charging and (on request) location, and
 uploads them to Firestore. Transparent status UI.
@@ -19,4 +20,4 @@ uploads them to Firestore. Transparent status UI.
 | FCM service | Wake on locate request → one GPS fix → Firestore |
 | Pairing | Enter parent's code → bind device |
 
-Code lands in Phases 2–3. See [`../../docs/DESIGN.md`](../../docs/DESIGN.md).
+The Kotlin capture and pairing source code has advanced beyond this original component plan; inspect the code and CI tests for implemented behavior. See [`../../docs/DESIGN.md`](../../docs/DESIGN.md).

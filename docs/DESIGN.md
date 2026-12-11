@@ -1,6 +1,6 @@
 # Kavach — Design
 
-> **Legacy Firebase scaffold — reference only.** The Firebase/FCM architecture below was not implemented by the approved native builds. The active Kavach beta is the Java/Python/HTTPS relay implementation. See [merge notes](MERGE_NOTES.md) and [current architecture](ARCHITECTURE.md).
+> **Independent Kotlin/Firebase/Electron design on main.** Kotlin sender/receiver and Electron desktop code now exist; this planning document may describe capabilities beyond those actually implemented (notably push-location behavior). See their platform READMEs and current source for feature status. It is **not interoperable** with the Java/Python/HTTPS release in this PR. See [merge notes](MERGE_NOTES.md) and [HTTPS architecture](ARCHITECTURE.md).
 
 ## Purpose
 

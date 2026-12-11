@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com; frame-src 'none'; object-src 'none'; base-uri 'none'" />
+  <title>Kavach Desktop</title>
+  <link rel="stylesheet" href="../../build/app.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Kavach Desktop <span id="version" class="muted"></span></div>
+    <div class="who">
+      <span id="signedInAs" class="muted"></span>
+      <button id="signOutButton" class="link" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <div id="errorText" class="error" hidden></div>
+
+  <!-- First run: Firebase web config -->
+  <section id="setupView" class="card narrow" hidden>
+    <h1>Connect to your Firebase project</h1>
+    <p class="muted">
+      Firebase console → Project settings → Your apps → <b>Web app</b> (add one if there is none)
+      → copy the <code>firebaseConfig</code> object and paste it here. This is done once per PC.
+    </p>
+    <textarea id="configInput" rows="10" spellcheck="false"
+              placeholder="const firebaseConfig = { apiKey: &quot;…&quot;, authDomain: &quot;…&quot;, projectId: &quot;…&quot;, appId: &quot;…&quot; };"></textarea>
+    <button id="saveConfigButton" class="primary">Save and continue</button>
+  </section>
+
+  <!-- Sign in -->
+  <section id="authView" class="card narrow" hidden>
+    <h1>Sign in</h1>
+    <p class="muted">Use the same parent account as on the phone apps.</p>
+    <input id="emailInput" type="email" placeholder="Email" autocomplete="username" />
+    <input id="passwordInput" type="password" placeholder="Password (6+ characters)" autocomplete="current-password" />
+    <div class="row">
+      <button id="signInButton" class="primary">Sign in</button>
+      <button id="createButton">Create account</button>
+    </div>
+    <button id="resetConfigButton" class="link">Use a different Firebase project</button>
+  </section>
+
+  <!-- Signed in -->
+  <main id="homeView" hidden>
+    <div class="toolbar">
+      <label class="child">Child
+        <select id="deviceSelect"></select>
+      </label>
+      <span id="batteryChip" class="chip"></span>
+      <span id="lastSeen" class="muted"></span>
+      <span class="spacer"></span>
+      <button id="pairButton">Pair a child phone</button>
+    </div>
+    <div id="pairCode" class="pair" hidden></div>
+    <div id="emptyDevices" class="muted pad" hidden>No child phone paired yet. Click "Pair a child phone".</div>
+
+    <div id="tabs" class="tabs">
+      <button class="tab active" data-tab="sms">SMS</button>
+      <button class="tab" data-tab="calls">Calls</button>
+      <button class="tab" data-tab="location">Location</button>
+    </div>
+
+    <section id="panel-sms" class="panel">
+      <div id="smsEmpty" class="muted pad"></div>
+      <ul id="smsList" class="feed"></ul>
+    </section>
+
+    <section id="panel-calls" class="panel" hidden>
+      <div id="callsEmpty" class="muted pad"></div>
+      <table id="callsTable" class="calls">
+        <thead><tr><th class="slim">SrNo.</th><th>Type</th><th>Number</th><th>Duration</th><th>Time</th></tr></thead>
+        <tbody id="callsBody"></tbody>
+      </table>
+    </section>
+
+    <section id="panel-location" class="panel" hidden>
+      <div class="row">
+        <button id="locateButton" class="primary">Locate now</button>
+        <span id="locateStatus" class="muted"></span>
+      </div>
+      <div id="lastFix" class="muted"></div>
+      <div id="map"></div>
+    </section>
+  </main>
+
+  <script src="../../build/app.js"></script>
+</body>
+</html>

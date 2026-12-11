@@ -43,8 +43,17 @@ Production Android releases require a persistent signing key configured in GitHu
 
 See [architecture](docs/ARCHITECTURE.md), [security](docs/SECURITY.md), and [repository standards](docs/REQUIREMENTS.md).
 
-## Preserved historical Firebase scaffold (not part of this release)
+## Two independent implementations in this repository
 
-The earlier `main` branch introduced a separate Kotlin/Firebase/Electron design, which remains in `android/sender/`, `android/receiver/`, `windows/receiver/`, `firebase/`, `docs/DESIGN.md`, and `docs/DATA_MODEL.md` for reference. **It is not connected to this PR's Java Android/Python Windows/HTTPS relay implementation.** Do not deploy the Firebase rules expecting these APKs/EXE to use Firebase.
+The current `main` branch also contains an actively developed **Kotlin/Firebase/Electron** implementation, not merely a scaffold. Both codebases remain in this repository, but **they cannot communicate with each other**: pairing identities, events, authentication, update mechanisms and release signing differ.
 
-The **active**, tested-source build uses `android/app/`, `windows/app.py`, `server/app.py`, and the one `.github/workflows/build-release.yml` pipeline. Read [merge notes](docs/MERGE_NOTES.md) and [archived Firebase security notes](docs/FIREBASE_SECURITY_LEGACY.md) for the distinction. The old `android/sender/app/google-services.json` is a dummy placeholder only; never replace that tracked file with a real credential.
+| Implementation | Android sender | Android receiver | Windows receiver | Backend |
+|---|---|---|---|---|
+| **This PR: HTTPS / Java–Python** | `android/app/` sender flavor | `android/app/` receiver flavor | `windows/app.py` (PySide6) | `server/app.py` (FastAPI encrypted relay) |
+| **Firebase / Kotlin–Electron** | `android/sender/` | `android/receiver/` | `windows/receiver/` (Electron) | `firebase/` (Firestore + Auth) |
+
+`main`'s Kotlin sender, Kotlin receiver and Electron Windows app have source code and their own tests. The Firebase receiver's implemented SMS slice and Windows desktop feature set are described in their respective READMEs. They are preserved and checked by the unified CI workflow, **but they are not packaged in the Java/Python/HTTPS beta ZIP**. Firebase secrets/configuration must never be supplied to the HTTPS client apps.
+
+The root [`VERSION`](VERSION) retains the newer `main` baseline (`1.5.1`) to prevent a version rollback. The HTTPS beta version is computed by [`common/scripts/version.py`](common/scripts/version.py) from Git history and stable tags. The two implementations are **not** assumed to share a version, signing identity or release channel.
+
+[Merge decisions](docs/MERGE_NOTES.md) · [Firebase implementation notes](docs/DESIGN.md) · [Current HTTPS security](docs/SECURITY.md) · [Original Firebase security design](docs/FIREBASE_SECURITY_LEGACY.md)

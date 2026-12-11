@@ -39,4 +39,4 @@ These references explain platform constraints; they do not certify this applicat
 
 ## Historical Firebase implementation notes
 
-The archived Firebase rules, data model and earlier security assumptions are a **separate design**. See [FIREBASE_SECURITY_LEGACY.md](FIREBASE_SECURITY_LEGACY.md), including the pairing and device-access fixes preserved from main. They do not apply to the current HTTPS relay or its clients.
+The Kotlin/Firebase/Electron implementation on `main` has its **own active application code and Firestore security rules** in `firebase/firestore.rules`, with older design assumptions documented in [FIREBASE_SECURITY_LEGACY.md](FIREBASE_SECURITY_LEGACY.md). These rules and Firebase credentials do **not** secure or authenticate the HTTPS relay implementation covered by this document; do not interchange devices, invitations, or credentials between the two systems.

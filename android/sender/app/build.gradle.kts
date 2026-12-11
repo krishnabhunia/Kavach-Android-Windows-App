@@ -1,6 +1,5 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("com.google.gms.google-services")
 }
 
@@ -12,12 +11,29 @@ android {
         applicationId = "com.krishna.kavach.kid"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 1001001
+        versionName = "1.1.1"
+    }
+
+    // Release signing comes from the CI secrets (KAVACH_KEYSTORE_* environment
+    // variables set by the release workflow). Without them, e.g. a local
+    // Android Studio build, a release build falls back to the debug key so it
+    // still builds; the workflow reports which key signed each APK.
+    val releaseKeystore = System.getenv("KAVACH_KEYSTORE_PATH")
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv("KAVACH_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KAVACH_KEY_ALIAS")
+                keyPassword = System.getenv("KAVACH_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -31,9 +47,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
 
     buildFeatures {
         viewBinding = true
@@ -52,4 +65,6 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
+
+    testImplementation("junit:junit:4.13.2")
 }

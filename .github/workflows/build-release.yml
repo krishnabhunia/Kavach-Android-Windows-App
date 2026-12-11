@@ -140,8 +140,63 @@ jobs:
         shell: pwsh
         run: Remove-Item android/release.jks -Force -ErrorAction SilentlyContinue
 
+
+  firebase_android:
+    name: Kotlin/Firebase Android ${{ matrix.role }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [sender, receiver]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Build and test independent Kotlin/Firebase Android app
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "android/${{ matrix.role }}"
+          chmod +x ./gradlew
+          ./gradlew testDebugUnitTest assembleDebug --no-daemon --stacktrace
+
+  firebase_desktop:
+    name: Electron/Firebase Windows validation
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: windows/receiver/package-lock.json
+      - name: Install Electron/Firebase dependencies
+        working-directory: windows/receiver
+        run: npm ci
+      - name: Test Electron source and bundle renderer
+        working-directory: windows/receiver
+        run: |
+          npm test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build:renderer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Validate Electron Windows portable build
+        working-directory: windows/receiver
+        run: npm run dist
+
   publish:
-    needs: build
+    needs: [build, firebase_android, firebase_desktop]
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:

@@ -1,6 +1,6 @@
 # Kavach — Firebase backend
 
-> **Legacy scaffold — not the current build.** These Firebase rules are retained for historical reference only; the current sender/receivers use a separate HTTPS relay.
+> **Independent Firebase backend in main.** These rules are used by the Kotlin sender/receiver and Electron Windows app when deployed with real Firebase configuration. They are **not** used by the separate Java Android/Python Windows beta, which has an HTTPS relay. The two deployments cannot share pairing credentials or data directly.
 
 Shared backend for all three apps. Nothing here is app-specific.
 

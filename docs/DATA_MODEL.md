@@ -1,6 +1,6 @@
 # Kavach — Firestore data model
 
-> **Legacy Firebase scaffold — reference only.** The Firestore document model below is not used by the current encrypted relay. The active Kavach beta is the Java/Python/HTTPS relay implementation. See [merge notes](MERGE_NOTES.md) and [current architecture](ARCHITECTURE.md).
+> **Independent Firebase data-model design.** This Firestore collection model belongs to the Kotlin/Firebase/Electron apps from main, **not** the Java/Python/HTTPS relay. The current Firestore rules and actual app source determine supported behavior; not every planned interaction below is implemented. See [merge notes](MERGE_NOTES.md).
 
 One Firestore database backs all three apps. Everything hangs off a single
 device record keyed by `childId`.
@@ -48,4 +48,4 @@ Receivers read it live via a Firestore listener on the device doc — no request
 A parent generates a pairing code; the child enters it once. This binds
 `devices/{childId}.ownerUid` to the parent account and
 `devices/{childId}.deviceUid` to the child device's auth uid. From then on the
-security rules (see [`SECURITY.md`](SECURITY.md)) enforce the relationship.
+Firebase security rules (see [`../firebase/firestore.rules`](../firebase/firestore.rules)) enforce the relationship.

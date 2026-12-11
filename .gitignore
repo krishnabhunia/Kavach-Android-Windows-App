@@ -1,4 +1,4 @@
-# Python, tests and IDE
+# Python, tests, IDE and local generated files
 __pycache__/
 *.py[cod]
 .venv/
@@ -7,7 +7,9 @@ __pycache__/
 *.spec
 *.iml
 .idea/
+.vscode/
 *.swp
+*.log
 
 # Android and Gradle
 .gradle/
@@ -22,8 +24,14 @@ local.properties
 *.keystore
 *.jks
 *.p12
+
+# Firebase JSON files outside version control. Two paths are tracked dummy
+# placeholders from main and MUST NEVER be replaced with real secrets in commits.
 google-services.json
-# The pre-existing tracked placeholder stays tracked; never replace it with real credentials.
+!android/sender/app/google-services.json
+!android/receiver/app/google-services.json
+firebase-config.json
+serviceAccountKey.json
 
 # Node, Electron and distribution
 node_modules/
@@ -32,19 +40,17 @@ out/
 npm-debug.log*
 yarn-error.log*
 
-# Local configuration and credentials
+# Local settings and credential material
 .env
 .env.*
 !.env.example
 state/
 sender-setup.json
 receiver-invite.json
-serviceAccountKey.json
 
 # Firebase and OS
 .firebase/
 firebase-debug.log
 *-debug.log
-*.log
 .DS_Store
 Thumbs.db

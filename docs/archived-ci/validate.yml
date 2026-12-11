@@ -1,0 +1,39 @@
+name: validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  structure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Required files present
+        run: |
+          set -e
+          required="README.md docs/DESIGN.md docs/DATA_MODEL.md docs/SECURITY.md firebase.json firebase/firestore.rules firebase/firestore.indexes.json android/sender/README.md android/receiver/README.md windows/receiver/README.md"
+          for f in $required; do
+            if [ -f "$f" ]; then
+              echo "ok: $f"
+            else
+              echo "missing: $f"
+              exit 1
+            fi
+          done
+
+      - name: JSON files are valid
+        run: |
+          python3 -c "import json; json.load(open('firebase/firestore.indexes.json')); print('firestore.indexes.json: valid JSON')"
+          python3 -c "import json; json.load(open('firebase.json')); print('firebase.json: valid JSON')"
+
+      - name: Firestore rules header present
+        run: |
+          if grep -q "rules_version" firebase/firestore.rules; then
+            echo "firestore.rules: rules_version present"
+          else
+            echo "firestore.rules: rules_version missing"
+            exit 1
+          fi

@@ -1,14 +1,20 @@
 package com.krishna.kavach.kid.data
 
+import android.util.Log
+import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.SetOptions
 
 /**
  * Thin wrapper over Firebase Auth + Firestore for the Kavach Kid sender.
  *
  * The device's own anonymous auth uid is used both as the device record id
  * (childId) and as deviceUid. ownerUid is filled in by [pairWithCode].
+ * Every failure is logged and, where the user should know, reported via onError.
  */
 class FirebaseRepo {
 
@@ -17,33 +23,42 @@ class FirebaseRepo {
 
     fun uid(): String? = auth.currentUser?.uid
 
-    fun ensureSignedIn(onReady: (String) -> Unit) {
+    fun ensureSignedIn(onReady: (String) -> Unit, onError: (String) -> Unit = {}) {
         val current = auth.currentUser
         if (current != null) {
             onReady(current.uid)
             return
         }
-        auth.signInAnonymously().addOnSuccessListener { result ->
-            result.user?.uid?.let(onReady)
-        }
+        auth.signInAnonymously()
+            .addOnSuccessListener { result ->
+                val uid = result.user?.uid
+                if (uid != null) {
+                    onReady(uid)
+                } else {
+                    Log.e(TAG, "Anonymous sign-in returned no user")
+                    onError(FailureText.message(FailureKind.OTHER, "sign-in returned no user"))
+                }
+            }
+            .addOnFailureListener { e -> report("Anonymous sign-in", e, onError) }
     }
 
     private fun deviceRef(uid: String) = db.collection("devices").document(uid)
 
-    fun ensureDeviceDoc(uid: String) {
+    fun ensureDeviceDoc(uid: String, onError: (String) -> Unit = {}) {
         val data = mapOf(
             "deviceUid" to uid,
             "name" to android.os.Build.MODEL,
             "lastSeen" to FieldValue.serverTimestamp()
         )
-        deviceRef(uid).set(data, com.google.firebase.firestore.SetOptions.merge())
+        deviceRef(uid).set(data, SetOptions.merge())
+            .addOnFailureListener { e -> report("Device registration", e, onError) }
     }
 
     fun updateFcmToken(uid: String, token: String) {
         deviceRef(uid).set(
             mapOf("fcmToken" to token, "lastSeen" to FieldValue.serverTimestamp()),
-            com.google.firebase.firestore.SetOptions.merge()
-        )
+            SetOptions.merge()
+        ).addOnFailureListener { e -> Log.e(TAG, "FCM token update failed", e) }
     }
 
     fun writeLocation(
@@ -61,17 +76,72 @@ class FirebaseRepo {
         )
         deviceRef(uid).collection("locations").add(point)
             .addOnSuccessListener { onComplete(true) }
-            .addOnFailureListener { onComplete(false) }
+            .addOnFailureListener { e ->
+                Log.e(TAG, "Location write failed", e)
+                onComplete(false)
+            }
     }
 
     fun markCommandDone(uid: String, commandId: String) {
         deviceRef(uid).collection("commands").document(commandId)
-            .set(mapOf("status" to "done"), com.google.firebase.firestore.SetOptions.merge())
+            .set(mapOf("status" to "done"), SetOptions.merge())
+            .addOnFailureListener { e -> Log.e(TAG, "Mark command done failed", e) }
+    }
+
+    /**
+     * Append one SMS record. type is "in" (received) or "out" (sent).
+     * onDone fires once the write resolves, so a BroadcastReceiver can keep its
+     * process alive (goAsync) until the record is persisted.
+     */
+    fun writeSms(uid: String, address: String?, body: String?, type: String, onDone: (Boolean) -> Unit = {}) {
+        deviceRef(uid).collection("sms").add(
+            mapOf(
+                "address" to (address ?: ""),
+                "body" to (body ?: ""),
+                "type" to type,
+                "ts" to FieldValue.serverTimestamp()
+            )
+        ).addOnSuccessListener { onDone(true) }
+            .addOnFailureListener { e -> Log.e(TAG, "SMS write failed", e); onDone(false) }
+    }
+
+    /** Append one call-log record. type is "in" / "out" / "missed" / "other". */
+    fun writeCall(
+        uid: String,
+        number: String?,
+        type: String,
+        durationSeconds: Long,
+        onDone: (Boolean) -> Unit = {}
+    ) {
+        deviceRef(uid).collection("calls").add(
+            mapOf(
+                "number" to (number ?: ""),
+                "type" to type,
+                "duration" to durationSeconds,
+                "ts" to FieldValue.serverTimestamp()
+            )
+        ).addOnSuccessListener { onDone(true) }
+            .addOnFailureListener { e -> Log.e(TAG, "Call write failed", e); onDone(false) }
+    }
+
+    /** Update the battery snapshot stored on the device record (level 0-100, charging). */
+    fun updateBattery(uid: String, level: Int, charging: Boolean, onDone: (Boolean) -> Unit = {}) {
+        deviceRef(uid).set(
+            mapOf(
+                "battery" to mapOf(
+                    "level" to level,
+                    "charging" to charging,
+                    "ts" to FieldValue.serverTimestamp()
+                )
+            ),
+            SetOptions.merge()
+        ).addOnSuccessListener { onDone(true) }
+            .addOnFailureListener { e -> Log.e(TAG, "Battery update failed", e); onDone(false) }
     }
 
     /**
      * Reads pairingCodes/{code} written by the parent, then binds ownerUid on
-     * this device record. Calls back on the main-thread via the listener's thread.
+     * this device record.
      */
     fun pairWithCode(uid: String, code: String, onResult: (Boolean) -> Unit) {
         if (code.isBlank()) {
@@ -82,21 +152,52 @@ class FirebaseRepo {
             .addOnSuccessListener { snap ->
                 val ownerUid = snap.getString("ownerUid")
                 if (ownerUid == null) {
+                    Log.e(TAG, "Pairing code not found or has no ownerUid")
                     onResult(false)
                 } else {
-                    deviceRef(uid).set(
-                        mapOf("ownerUid" to ownerUid),
-                        com.google.firebase.firestore.SetOptions.merge()
-                    ).addOnSuccessListener { onResult(true) }
-                        .addOnFailureListener { onResult(false) }
+                    deviceRef(uid).set(mapOf("ownerUid" to ownerUid), SetOptions.merge())
+                        .addOnSuccessListener { onResult(true) }
+                        .addOnFailureListener { e ->
+                            Log.e(TAG, "Pairing bind failed", e)
+                            onResult(false)
+                        }
                 }
             }
-            .addOnFailureListener { onResult(false) }
+            .addOnFailureListener { e ->
+                Log.e(TAG, "Pairing code lookup failed", e)
+                onResult(false)
+            }
     }
 
-    fun isPaired(uid: String, onResult: (Boolean) -> Unit) {
-        deviceRef(uid).get().addOnSuccessListener { snap ->
-            onResult(snap.getString("ownerUid") != null)
-        }.addOnFailureListener { onResult(false) }
+    fun isPaired(uid: String, onResult: (Boolean) -> Unit, onError: (String) -> Unit = {}) {
+        deviceRef(uid).get()
+            .addOnSuccessListener { snap -> onResult(snap.getString("ownerUid") != null) }
+            .addOnFailureListener { e -> report("Paired-status read", e, onError) }
+    }
+
+    private fun report(where: String, e: Exception, onError: (String) -> Unit) {
+        Log.e(TAG, "$where failed", e)
+        onError(FailureText.message(classify(e), e.message))
+    }
+
+    private fun classify(e: Exception): FailureKind = when {
+        e is FirebaseAuthException && e.errorCode in DISABLED_PROVIDER_CODES ->
+            FailureKind.AUTH_PROVIDER_DISABLED
+        e is FirebaseNetworkException -> FailureKind.NETWORK
+        e is FirebaseFirestoreException &&
+            e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED -> FailureKind.PERMISSION_DENIED
+        e is FirebaseFirestoreException &&
+            e.code == FirebaseFirestoreException.Code.NOT_FOUND -> FailureKind.DATABASE_MISSING
+        else -> FailureKind.OTHER
+    }
+
+    private companion object {
+        const val TAG = "KavachRepo"
+
+        /** Codes Firebase returns when the anonymous provider is turned off. */
+        val DISABLED_PROVIDER_CODES = setOf(
+            "ERROR_OPERATION_NOT_ALLOWED",
+            "ERROR_ADMIN_RESTRICTED_OPERATION"
+        )
     }
 }

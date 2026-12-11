@@ -27,3 +27,18 @@ The base advanced to `97d8c1549ae37b7a64491b8590921dc33fb11d14` after PR #7 fixe
 - Keep the unified workflow and active Android/Windows release targets. No app version is hard-coded for this merge; CI calculates the next beta automatically.
 - Track the conflict-maintenance request in [Q1 / issue #8](https://github.com/krishnabhunia/Kavach-Android-Windows-App/issues/8) and `ROADMAP-GHPR.md`. Current-head test/build/review results belong in the PR; historical CI is not evidence for this follow-up.
 - Existing owner setup and physical-device acceptance requirements remain open. Keep the PR draft while they are incomplete; never merge or enable auto-merge.
+
+## Conflict resolution — 11 December 2026 (main through d439a437)
+
+`main` advanced another 26 commits since `97d8c154`, including **working** Kotlin Firebase sender/receiver, Electron Windows receiver, build workflows and version `1.5.1`. These are not simply documentation scaffolds. This conflict resolution deliberately retains every new application source file and Firebase rule from `main`, alongside all existing Java/Python/HTTPS source from this PR.
+
+The changed-on-both paths are `.github/workflows/android-sender.yml`, `.github/workflows/validate.yml`, `.gitignore`, `android/receiver/README.md`, `windows/receiver/README.md`, and `VERSION`.
+
+- **Version:** use `main`'s `VERSION=1.5.1` instead of rolling back to `1.0.0`; automatic beta naming remains in the approved `common/scripts/version.py`.
+- **Two distinct product stacks:** retain both; clarify build paths and compatibility in `README.md` and platform README files. The current HTTPS release still builds Java Android sender/receiver and PySide6 Windows receiver, not the Firebase apps.
+- **One active workflow:** keep `.github/workflows/build-release.yml` to satisfy the project-wide workflow and single ZIP requirement. Preserve the five previous Firebase workflows in `docs/archived-ci/`, including their original release design, as historical artifacts. Add Kotlin sender/receiver Gradle and Electron renderer/unit-test checks as separate **jobs inside that one workflow**, and gate beta/stable publishing on their success.
+- **No product migration:** the Firebase sender/receivers have their own working code but no protocol interoperability with the HTTPS relay. No automatic data migration, merged credentials, or change to sender consent behavior is attempted.
+- **Documentation:** retain `main`'s recently updated Kotlin/Electron READMEs as authoritative for those source directories. The earlier archived security document describes the old Firebase model; review the current `firebase/firestore.rules` before deploying Firebase. `docs/RELEASE.md` describes the previous Firebase release pipeline; the current HTTPS release uses `docs/SETUP.md`.
+- **Safety:** keep both apps' explicit sharing/notification behavior; do not bypass Android permissions. User-facing stable releases still require owner configuration and device testing.
+
+Check the merge commit's PR workflow on the resulting exact head SHA. CI cannot validate physical sender/receiver interoperability, production secrets, or a deployed relay. Keep the PR as **draft**; no auto-merge or push to `main`.
