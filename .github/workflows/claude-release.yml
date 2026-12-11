@@ -309,27 +309,34 @@ jobs:
       - name: Release gate
         id: gate
         run: |
+          # ready  : the build may be released at all (release-signed, real Firebase config)
+          # go     : this repo's release does not exist yet
+          # The public update feed has its own check below, so a re-run can still
+          # publish it after the private release already exists.
           if [ "${{ needs.package.outputs.ready }}" != "true" ]; then
             echo "::warning::Release claude-v${{ needs.version.outputs.base }} not published: APKs are not release-signed with the real Firebase config yet."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
             echo "go=false" >> "$GITHUB_OUTPUT"
           elif gh release view "claude-v${{ needs.version.outputs.base }}" -R "${{ github.repository }}" >/dev/null 2>&1; then
-            echo "::notice::Release claude-v${{ needs.version.outputs.base }} already exists. Bump Claude/VERSION to publish a new one."
+            echo "::notice::Release claude-v${{ needs.version.outputs.base }} already exists here. Bump Claude/VERSION to publish a new one."
+            echo "ready=true" >> "$GITHUB_OUTPUT"
             echo "go=false" >> "$GITHUB_OUTPUT"
           else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
             echo "go=true" >> "$GITHUB_OUTPUT"
           fi
         env:
           GH_TOKEN: ${{ github.token }}
 
       - name: Check out (update-feed script)
-        if: steps.gate.outputs.go == 'true'
+        if: steps.gate.outputs.ready == 'true'
         uses: actions/checkout@v7
         with:
           sparse-checkout: Claude/scripts
           path: src
 
       - name: Download bundle
-        if: steps.gate.outputs.go == 'true'
+        if: steps.gate.outputs.ready == 'true'
         uses: actions/download-artifact@v8
         with:
           name: Kavach_Claude_${{ needs.version.outputs.name }}
@@ -353,7 +360,7 @@ jobs:
             --target "${{ github.sha }}" --title "Claude Kavach ${V}" --notes-file notes.md
 
       - name: Publish update feed to kavach-releases
-        if: steps.gate.outputs.go == 'true'
+        if: steps.gate.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ secrets.KAVACH_RELEASES_TOKEN }}
         run: |

@@ -10,6 +10,8 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const { Readable, Transform } = require('stream');
+const { pipeline } = require('stream/promises');
 const { FEED_URL, isNewer, pickWindowsAsset } = require('./shared/update.js');
 
 const RELEASES_PAGE = 'https://github.com/krishnabhunia/kavach-releases/releases/latest';
@@ -47,23 +49,23 @@ async function download(asset, dest, onProgress) {
   if (!res.ok || !res.body) throw new Error('download answered HTTP ' + res.status);
   const total = Number(res.headers.get('content-length')) || 0;
   const hash = crypto.createHash('sha256');
-  const out = fs.createWriteStream(dest);
   let got = 0;
   let lastPct = -1;
-  try {
-    const reader = res.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      const chunk = Buffer.from(value);
+  const meter = new Transform({
+    transform(chunk, _enc, done) {
       hash.update(chunk);
-      if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
       got += chunk.length;
       const pct = total ? Math.floor((got * 100) / total) : -1;
       if (pct !== lastPct && pct % 5 === 0) { lastPct = pct; onProgress(pct); }
+      done(null, chunk);
     }
-  } finally {
-    await new Promise((r) => out.end(r));
+  });
+  try {
+    // pipeline rejects on a failure in any stream (network, disk full, unwritable folder).
+    await pipeline(Readable.fromWeb(res.body), meter, fs.createWriteStream(dest));
+  } catch (e) {
+    fs.rmSync(dest, { force: true });
+    throw e;
   }
   if (hash.digest('hex') !== asset.sha256) {
     fs.rmSync(dest, { force: true });
