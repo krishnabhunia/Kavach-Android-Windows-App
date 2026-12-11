@@ -32,7 +32,7 @@ import {
   writeBatch,
   documentId
 } from 'firebase/firestore';
-import { MERGE_COLLECTIONS, planMerges } from '../shared/merge.js';
+import { MERGE_COLLECTIONS, planMerges, sameRecord } from '../shared/merge.js';
 import {
   generatePairingCode,
   smsDirection,
@@ -80,7 +80,7 @@ const state = {
   openThread: null,     // key of the conversation shown on the right
   convoScrollPending: false, // scroll to the newest message once the SMS tab is visible
   convoAtBottom: true,      // was the reader at the newest message (measured while visible)
-  merge: { running: false, gen: 0, retryAt: 0, retryTimer: null }
+  merge: { running: false, gen: 0, retryAt: 0, retryTimer: null, blocked: new Set() }
 };
 
 // ---------- small helpers ----------
@@ -402,14 +402,16 @@ function maybeMergeDuplicates(list) {
     name: d.data.name || '',
     pairedAt: tsMillis(d.data.pairedAt),
     lastSeen: tsMillis(d.data.lastSeen)
-  })));
-  if (plan.length === 0) { setMergeStatus(''); return; }
+  }))).filter((p) => !m.blocked.has(p.from + '>' + p.into));
+  if (plan.length === 0) { if (m.blocked.size === 0) setMergeStatus(''); return; }
   m.running = true;
   const gen = m.gen;
   const uid = state.user && state.user.uid;
   let merged = 0;
+  let failedStep = null;
   (async () => {
     for (const step of plan) {
+      failedStep = step;
       if (gen !== state.merge.gen || !state.user || state.user.uid !== uid) return;
       const name = (list.find((d) => d.childId === step.into) || {}).data?.name || 'the child phone';
       setMergeStatus('Merging an older pairing of ' + name + ' into the current one…');
@@ -422,6 +424,13 @@ function maybeMergeDuplicates(list) {
     if (merged > 0 && gen === state.merge.gen) setTimeout(() => maybeMergeDuplicates(state.devices), 0);
   }, (e) => {
     log('Duplicate merge failed', e);
+    if (e && e.conflict && failedStep) {
+      // Not something a retry fixes: leave this pair alone for this session.
+      state.merge.blocked.add(failedStep.from + '>' + failedStep.into);
+      setMergeStatus('Merging an older pairing stopped: ' + e.message);
+      if (gen === state.merge.gen) setTimeout(() => maybeMergeDuplicates(state.devices), 0); // other pairs
+      return;
+    }
     state.merge.retryAt = Date.now() + MERGE_RETRY_MS;
     setMergeStatus(describe('Merging an older pairing', e) + ' Will retry in 30 s.');
     clearTimeout(state.merge.retryTimer);
@@ -448,6 +457,13 @@ async function assertTargetStays(into) {
   }
 }
 
+class MergeConflict extends Error {
+  constructor(n) {
+    super(n + ' record(s) under the new pairing differ from the old ones, so the older pairing was kept as it is.');
+    this.conflict = true;
+  }
+}
+
 /** Returns false when there was nothing to do (the old record is already gone). */
 async function mergeDevice(from, into, alive) {
   let source;
@@ -471,11 +487,16 @@ async function mergeDevice(from, into, alive) {
       const page = await getDocsFromServer(query(src, orderBy(documentId()), limit(MERGE_PAGE)));
       if (page.empty) break;
       const ids = page.docs.map((d) => d.id);
-      const present = new Set();
+      const present = new Map();
       for (let i = 0; i < ids.length; i += 30) {
         const found = await getDocsFromServer(query(dst, where(documentId(), 'in', ids.slice(i, i + 30))));
-        found.docs.forEach((d) => present.add(d.id));
+        found.docs.forEach((d) => present.set(d.id, d.data()));
       }
+      // An id already under the new pairing counts as moved only if its data is
+      // identical; otherwise stop and keep the old history (never delete it in
+      // favour of a record that says something else).
+      const differing = page.docs.filter((d) => present.has(d.id) && !sameRecord(d.data(), present.get(d.id)));
+      if (differing.length) throw new MergeConflict(differing.length);
       const copies = page.docs.filter((d) => !present.has(d.id));
       await commitInBatches(copies, (b, d) => b.set(doc(dst, d.id), { ...d.data(), mergedFrom: from }));
       await assertTargetStays(into);

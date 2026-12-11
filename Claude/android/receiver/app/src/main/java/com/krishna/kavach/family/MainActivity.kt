@@ -58,7 +58,12 @@ class MainActivity : AppCompatActivity() {
             showMergeStatus(getString(R.string.merge_running, name))
         }
 
-        override fun onMergeDone(error: String?, merged: Int) {
+        override fun onMergeDone(error: String?, merged: Int, conflict: Boolean) {
+            if (conflict) {
+                showMergeStatus(error)
+                if (!isDestroyed) maybeMergeDuplicates(devices)   // other pairs, if any (blocked pair is skipped)
+                return
+            }
             if (error == null) {
                 showMergeStatus(null)
                 // Pairings that arrived while the merge ran were skipped: plan again (only after

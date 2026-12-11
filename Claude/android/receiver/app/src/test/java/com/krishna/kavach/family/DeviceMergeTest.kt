@@ -4,6 +4,7 @@ import com.krishna.kavach.family.data.ChildDevice
 import com.krishna.kavach.family.data.DeviceMerge
 import com.krishna.kavach.family.data.MergeStep
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -43,5 +44,15 @@ class DeviceMergeTest {
     @Test
     fun commandsAreNeverMoved() {
         assertEquals(listOf("sms", "calls", "locations"), DeviceMerge.COLLECTIONS)
+    }
+
+    @Test
+    fun sameRecord_identicalIgnoringMergedFrom() {
+        val a = mapOf("address" to "+91", "body" to "hi", "type" to "out", "ts" to 5L)
+        assertTrue(DeviceMerge.sameRecord(a, a + ("mergedFrom" to "old")))
+        assertTrue(DeviceMerge.sameRecord(a + ("mergedFrom" to "x"), a + ("mergedFrom" to "y")))
+        assertFalse(DeviceMerge.sameRecord(a, a + ("body" to "FAKE")))
+        assertFalse(DeviceMerge.sameRecord(a, a + ("extra" to 1L)))
+        assertFalse(DeviceMerge.sameRecord(a, a - "ts"))
     }
 }

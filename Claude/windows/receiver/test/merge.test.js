@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { planMerges, MERGE_COLLECTIONS } = require('../src/shared/merge.js');
+const { planMerges, MERGE_COLLECTIONS, sameRecord } = require('../src/shared/merge.js');
 
 test('same hwId: older records merge into the newest pairing', () => {
   const plan = planMerges([
@@ -32,4 +32,18 @@ test('records without hwId are never merged automatically (a name match is not p
 
 test('commands are never merged', () => {
   assert.deepEqual(MERGE_COLLECTIONS, ['sms', 'calls', 'locations']);
+});
+
+test('sameRecord: identical data (mergedFrom ignored) vs anything different', () => {
+  const ts = (ms) => ({ ms, isEqual: (o) => !!o && o.ms === ms });
+  const a = { address: '+91', body: 'hi', type: 'out', ts: ts(5) };
+  assert.ok(sameRecord(a, { ...a, ts: ts(5), mergedFrom: 'old' }));
+  assert.ok(sameRecord({ ...a, mergedFrom: 'x' }, { ...a, mergedFrom: 'y' }));
+  assert.ok(!sameRecord(a, { ...a, body: 'FAKE' }));
+  assert.ok(!sameRecord(a, { ...a, ts: ts(6) }));
+  assert.ok(!sameRecord(a, { ...a, extra: 1 }));
+  assert.ok(!sameRecord(a, { address: '+91', body: 'hi', type: 'out' }));
+  assert.ok(sameRecord({ p: { x: [1, 2] } }, { p: { x: [1, 2] } }));
+  assert.ok(!sameRecord({ p: { x: [1, 2] } }, { p: { x: [2, 1] } }));
+  assert.ok(!sameRecord(null, a));
 });

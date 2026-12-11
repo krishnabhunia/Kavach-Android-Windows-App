@@ -146,11 +146,15 @@ class FamilyRepo {
 
     // --- Duplicate pairing merge ---
 
+    /** Data under the new pairing differs from the old record's: retrying will not help. */
+    class MergeConflict(val step: MergeStep, n: Int) :
+        Exception("$n record(s) under the new pairing differ from the old ones, so the older pairing was kept as it is.")
+
     /** Progress of a running merge. Lifecycle-independent: whichever activity is current receives it. */
     interface MergeListener {
         fun onMergeStep(step: MergeStep)
         /** [merged] = how many old records were actually merged (0 when they were already gone). */
-        fun onMergeDone(error: String?, merged: Int)
+        fun onMergeDone(error: String?, merged: Int, conflict: Boolean)
     }
 
     /**
@@ -162,26 +166,35 @@ class FamilyRepo {
      * so an activity recreated mid-merge still hears the result.
      * Safe to interrupt and re-run. Returns false if nothing was started.
      */
-    fun runMerges(steps: List<MergeStep>): Boolean {
+    fun runMerges(all: List<MergeStep>): Boolean {
         val owner = uid() ?: return false
+        val steps = all.filter { it !in MERGE_BLOCKED }
         if (steps.isEmpty() || !MERGE_RUNNING.compareAndSet(false, true)) return false
         val main = Handler(Looper.getMainLooper())
         val alive = { auth.currentUser?.uid == owner }
         MERGE_EXECUTOR.execute {
             var error: String? = null
             var merged = 0
+            var conflict = false
             try {
                 for (step in steps) {
                     if (!alive()) break
                     main.post { mergeListener?.onMergeStep(step) }
                     if (mergeOne(step, alive)) merged++
                 }
+            } catch (e: MergeConflict) {
+                // Not something a retry fixes: leave this pair alone for the rest of this app session.
+                MERGE_BLOCKED += e.step
+                error = "Merging an older pairing stopped: ${e.message}"
+                Log.e(TAG, "Merge conflict", e)
+                conflict = true
             } catch (e: Exception) {
                 error = describe("Merging an older pairing", (e.cause as? Exception) ?: e)
             } finally {
                 MERGE_RUNNING.set(false)
                 val done = merged
-                main.post { mergeListener?.onMergeDone(error, done) }
+                val noRetry = conflict
+                main.post { mergeListener?.onMergeDone(error, done, noRetry) }
             }
         }
         return true
@@ -222,10 +235,15 @@ class FamilyRepo {
             while (alive()) {
                 val page = await(src.orderBy(FieldPath.documentId()).limit(MERGE_PAGE).get(Source.SERVER)).documents
                 if (page.isEmpty()) break
-                val present = HashSet<String>()
+                val present = HashMap<String, Map<String, Any?>>()
                 page.map { it.id }.chunked(30).forEach { chunk ->
-                    await(dst.whereIn(FieldPath.documentId(), chunk).get(Source.SERVER)).documents.forEach { present += it.id }
+                    await(dst.whereIn(FieldPath.documentId(), chunk).get(Source.SERVER)).documents
+                        .forEach { present[it.id] = it.data.orEmpty() }
                 }
+                // An id already under the new pairing counts as moved only if its data is identical;
+                // otherwise stop and keep the old history (never delete it for a record that says something else).
+                val differing = page.count { d -> present[d.id]?.let { !DeviceMerge.sameRecord(d.data.orEmpty(), it) } ?: false }
+                if (differing > 0) throw MergeConflict(step, differing)
                 val copies = page.filter { it.id !in present }
                 commitInBatches(copies) { b, d ->
                     b.set(dst.document(d.id), (d.data ?: emptyMap()) + ("mergedFrom" to step.from))
@@ -276,5 +294,8 @@ class FamilyRepo {
 
         /** elapsedRealtime before which a failed merge is not retried (process-wide). */
         @Volatile var mergeRetryAt = 0L
+
+        /** Pairs that hit a data conflict; not retried in this app session. */
+        private val MERGE_BLOCKED: MutableSet<MergeStep> = java.util.Collections.synchronizedSet(HashSet())
     }
 }

@@ -27,4 +27,12 @@ object DeviceMerge {
                 )
                 sorted.drop(1).map { MergeStep(it.childId, sorted.first().childId) }
             }
+
+    /**
+     * Same telemetry data, ignoring mergedFrom: only an identical record under
+     * the new pairing counts as "already moved" (see FamilyRepo.mergeOne).
+     * Firestore values (Timestamp, Long, Double, String, Map, List) compare by equals.
+     */
+    fun sameRecord(a: Map<String, Any?>, b: Map<String, Any?>): Boolean =
+        (a - "mergedFrom") == (b - "mergedFrom")
 }
