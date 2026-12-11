@@ -137,6 +137,16 @@ jobs:
           if ($process.ExitCode -ne 0 -or !(Test-Path $report)) { throw 'Packaged Windows smoke test failed.' }
           $result = Get-Content -Raw $report | ConvertFrom-Json
           if (!$result.ok -or $result.pages -ne 7 -or !$result.dpapi) { throw 'Packaged smoke report is invalid.' }
+      - name: Smoke-test packaged Relay Host and encrypted delivery
+        shell: pwsh
+        run: |
+          $report = Join-Path $PWD 'dist/test-reports/windows-relay-smoke.json'
+          $process = Start-Process -FilePath (Join-Path $PWD 'dist/Kavach.exe') -ArgumentList @('--smoke-relay', "`"$report`"") -WindowStyle Hidden -PassThru
+          if (!$process.WaitForExit(60000)) { $process.Kill(); throw 'Packaged relay smoke test timed out.' }
+          if (Test-Path $report) { Get-Content -Raw $report }
+          if ($process.ExitCode -ne 0 -or !(Test-Path $report)) { throw 'Packaged relay smoke test failed.' }
+          $result = Get-Content -Raw $report | ConvertFrom-Json
+          if (!$result.ok -or !$result.dpapi -or !$result.host_ui -or !$result.loopback_only -or !$result.encrypted_delivery -or !$result.restart_persistence -or !$result.receiver_revocation) { throw 'Packaged relay smoke report is invalid.' }
       - name: Build per-user Windows installer
         shell: pwsh
         run: |
@@ -223,6 +233,6 @@ jobs:
           fi
           flags=()
           if [ "$EVENT_NAME" = 'pull_request' ]; then flags+=(--prerelease); fi
-          printf 'Android Sender + Android Receiver + Windows Receiver.\n\nAn HTTPS relay must be deployed separately; read docs/SETUP.md in the ZIP.\nAndroid signing mode: %s.\nPhysical-device acceptance tests remain required.\n' "$SIGNING_VARIANT" > notes.md
+          printf 'Android Sender + Android Receiver + Windows Receiver.\n\nOptional Windows Relay Host is included: no cloud VM or purchased domain is required with a separately installed, owner-configured private Tailscale network. Keep the host PC awake; read docs/LOCAL_RELAY.md in the ZIP. Existing HTTPS deployments remain supported.\nAndroid signing mode: %s.\nLive Tailscale and physical-device acceptance tests remain required.\n' "$SIGNING_VARIANT" > notes.md
           if [ "$SIGNING_VARIANT" = 'debug' ]; then printf '\nWARNING: disposable preview APKs, not production or upgrade-safe builds.\n' >> notes.md; fi
           gh release create "$tag" "Kavach_${VERSION}.zip" --target "$SOURCE_SHA" --title "Kavach ${VERSION}" --notes-file notes.md "${flags[@]}"

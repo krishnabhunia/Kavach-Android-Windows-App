@@ -38,7 +38,7 @@ class Store:
 
     def transact(self, operation: Callable):
         with self.lock:
-            state = json.loads(self.path.read_text()) if self.path.exists() else {
+            state = json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else {
                 "schema": 1, "devices": {}, "tokens": {}, "invites": {}
             }
             if state.get("schema") != 1:

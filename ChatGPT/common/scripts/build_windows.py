@@ -9,7 +9,10 @@ def main():
     reports = Path("dist/test-reports")
     reports.mkdir(parents=True, exist_ok=True)
     command = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile",
-               "--windowed", "--name", "Kavach", "--paths", ".", "windows/app.py"]
+               "--windowed", "--name", "Kavach", "--paths", ".",
+               "--hidden-import", "uvicorn.loops.asyncio",
+               "--hidden-import", "uvicorn.protocols.http.h11_impl",
+               "--hidden-import", "uvicorn.lifespan.off", "windows/entry.py"]
     result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, encoding="utf-8", errors="replace")
     (reports / "windows-build.log").write_text(result.stdout, encoding="utf-8")
