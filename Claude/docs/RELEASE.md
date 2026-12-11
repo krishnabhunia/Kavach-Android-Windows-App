@@ -12,7 +12,7 @@ never clash. This workflow is scoped to `Claude/**` and uses namespaced tags.
 | 2 | Push / merge to `main` | Artifact `Kavach_Claude_<VERSION>` and GitHub Release `claude-v<VERSION>` (only when releasable) |
 | 3 | Manual (Actions → Run workflow) | Beta build |
 
-**One version for every app.** `Claude/VERSION` (now **1.7.0**) is the only
+**One version for every app.** `Claude/VERSION` (now **1.8.0**) is the only
 version. Kavach Kid, Kavach Family and Kavach Desktop all build with it: Gradle
 reads it for `versionName` / `versionCode` (x×1,000,000 + y×1,000 + z), and
 `npm run sync-version` (run by every Desktop build) copies it into
@@ -23,12 +23,14 @@ fails if the apps drift apart.
 ## What the zip contains
 
 ```
-Kavach_Claude_1.6.0.zip
+Kavach_Claude_<version>.zip
 ├── Android/
 │   ├── KavachKid_<version>.apk       (child phone)
 │   └── KavachFamily_<version>.apk    (parent phone)
-└── portable/
-    └── KavachDesktop_<version>.exe   (parent PC, no installer)
+├── portable/
+│   └── KavachDesktop_<version>.exe   (parent PC, runs without installing)
+└── windows-x64/
+    └── KavachDesktop_<version>.exe   (parent PC, 64-bit installer: Start menu + desktop shortcut, uninstall from Settings → Apps)
 ```
 
 `windows-x64/` (installer) and `macOS/` are added when those builds exist.
