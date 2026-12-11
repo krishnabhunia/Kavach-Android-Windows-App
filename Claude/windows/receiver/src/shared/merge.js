@@ -45,4 +45,26 @@ function planMerges(devices) {
   return plan;
 }
 
-module.exports = { MERGE_COLLECTIONS, planMerges };
+function sameValue(a, b) {
+  if (a === b) return true;
+  if (a && typeof a.isEqual === 'function') return a.isEqual(b);   // Firestore Timestamp, GeoPoint, ...
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
+  if (a && b && typeof a === 'object' && typeof b === 'object') return sameRecord(a, b, false);
+  return false;
+}
+
+/**
+ * True when two telemetry records hold the same data, ignoring mergedFrom at
+ * the top level. Used before deleting an old record's document whose id is
+ * already present under the new pairing: only an identical copy counts as
+ * "already moved"; anything else stops the merge and keeps the old history.
+ */
+function sameRecord(a, b, ignoreMergedFrom = true) {
+  if (!a || !b) return false;
+  const keys = (o) => Object.keys(o).filter((k) => !(ignoreMergedFrom && k === 'mergedFrom')).sort();
+  const ka = keys(a);
+  const kb = keys(b);
+  return ka.length === kb.length && ka.every((k, i) => k === kb[i] && sameValue(a[k], b[k]));
+}
+
+module.exports = { MERGE_COLLECTIONS, planMerges, sameRecord };

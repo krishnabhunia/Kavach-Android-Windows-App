@@ -63,8 +63,10 @@ Merging:
 
 1. Re-read the target from the server; stop if it is gone or itself has `mergedInto`.
 2. Mark the source `mergedInto = <target>`.
-3. For `sms`, `calls`, `locations`, page by page: server read → skip ids already
-   in the target → copy with `mergedFrom = <source>` → re-check the target (as in 1)
+3. For `sms`, `calls`, `locations`, page by page: server read → ids already in
+   the target must hold **identical** data (else the merge stops and the old
+   record is kept — a record the new install wrote never replaces real history)
+   → copy the rest with `mergedFrom = <source>` → re-check the target (as in 1)
    → delete the copied page from the source.
 4. Delete the source record.
 
