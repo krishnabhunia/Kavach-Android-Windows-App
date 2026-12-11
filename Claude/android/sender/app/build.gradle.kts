@@ -3,6 +3,14 @@ plugins {
     id("com.google.gms.google-services")
 }
 
+// One version for every Kavach app (Kid, Family, Desktop): Claude/VERSION.
+// Format x.y or x.y.z; versionCode = x*1,000,000 + y*1,000 + z.
+val kavachVersion: String = rootDir.resolve("../../VERSION").readText().trim()
+val kavachVersionCode: Int = kavachVersion.split(".").let { p ->
+    require(p.size in 2..3 && p.all { it.toIntOrNull() != null }) { "Claude/VERSION must be x.y or x.y.z, got '$kavachVersion'" }
+    p[0].toInt() * 1_000_000 + p[1].toInt() * 1_000 + (p.getOrNull(2)?.toInt() ?: 0)
+}
+
 android {
     namespace = "com.krishna.kavach.kid"
     compileSdk = 34
@@ -11,8 +19,8 @@ android {
         applicationId = "com.krishna.kavach.kid"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1002001
-        versionName = "1.2.1"
+        versionCode = kavachVersionCode
+        versionName = kavachVersion
     }
 
     // Release signing comes from the CI secrets (KAVACH_KEYSTORE_* environment
