@@ -42,11 +42,11 @@ android {
     // Shared code compiled into both Kavach Android apps (see android/common/update/README.md).
     sourceSets {
         getByName("main") {
-            java.srcDir("../../common/update/src/main/java")
+            kotlin.srcDir("../../common/update/src/main/java")
             res.srcDir("../../common/update/src/main/res")
         }
         getByName("test") {
-            java.srcDir("../../common/update/src/test/java")
+            kotlin.srcDir("../../common/update/src/test/java")
         }
     }
 
