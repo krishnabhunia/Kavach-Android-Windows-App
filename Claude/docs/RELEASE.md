@@ -1,20 +1,24 @@
 # Kavach — build and release
 
-Workflow: `.github/workflows/kavach-release.yml` (**Kavach - build and release**).
+Workflow: `.github/workflows/claude-release.yml` (**Claude Kavach - build and release**).
+
+Everything Claude maintains lives under the top-level `Claude/` folder. A parallel
+folder (e.g. `ChatGPT/`) is maintained separately with its own workflow, so the two
+never clash. This workflow is scoped to `Claude/**` and uses namespaced tags.
 
 | SrNo. | Trigger | Result |
 |---|---|---|
-| 1 | Pull request | Beta build, artifact `Kavach_<VERSION>-beta.<run>` |
-| 2 | Push / merge to `main` | Artifact `Kavach_<VERSION>` and GitHub Release `v<VERSION>` (only when releasable) |
+| 1 | Pull request touching `Claude/**` | Beta build, artifact `Kavach_Claude_<VERSION>-beta.<run>` |
+| 2 | Push / merge to `main` | Artifact `Kavach_Claude_<VERSION>` and GitHub Release `claude-v<VERSION>` (only when releasable) |
 | 3 | Manual (Actions → Run workflow) | Beta build |
 
-The release version lives in the root `VERSION` file (now **1.5.0**). Each app keeps
+The release version lives in `Claude/VERSION` (now **1.6.0**). Each app keeps
 its own version (`versionName` in Gradle, `version` in `package.json`).
 
 ## What the zip contains
 
 ```
-Kavach_1.5.0.zip
+Kavach_Claude_1.6.0.zip
 ├── Android/
 │   ├── KavachKid_<version>.apk       (child phone)
 │   └── KavachFamily_<version>.apk    (parent phone)

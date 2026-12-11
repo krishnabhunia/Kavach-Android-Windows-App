@@ -23,7 +23,7 @@ button. Built in slices; **slice 1 (1.0.0) is the SMS feed only**.
 1. Firebase console → Project settings → **Add app → Android**, package
    `com.krishna.kavach.family`, download `google-services.json`.
 2. Put it in `android/receiver/app/` (replacing the CI placeholder), then run
-   `git update-index --skip-worktree android/receiver/app/google-services.json`.
+   `git update-index --skip-worktree Claude/android/receiver/app/google-services.json`.
 3. Authentication → Sign-in method → **Email/Password** must be enabled.
 4. Open `android/receiver` in Android Studio and run on the parent's phone.
 
