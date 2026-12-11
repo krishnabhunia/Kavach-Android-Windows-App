@@ -9,7 +9,8 @@ name: Claude Kavach - build and release
 # exists - Android (Kavach Kid, Kavach Family) and Windows (Kavach Desktop);
 # macOS is skipped until a macOS app exists - and leaves exactly ONE artifact:
 #   Kavach_Claude_<version>.zip  ->  Android/  portable/  (windows-x64/, macOS/ later)
-# Each file inside is named <App>_<app version>.
+# Each file inside is named <App>_<version>. All Kavach apps share ONE version,
+# Claude/VERSION: any change bumps it, and every app is rebuilt with it.
 #
 # Pull requests produce a beta (Kavach_Claude_<version>-beta.<run>).
 # A push to main produces the release and publishes GitHub Release claude-v<version>,
@@ -161,7 +162,6 @@ jobs:
         if: steps.present.outputs.ok == 'true'
         run: |
           set -o pipefail
-          VER=$(grep -E 'versionName *= *"' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
           ls -la app/build/outputs/apk/release/
           APK=app/build/outputs/apk/release/app-release.apk
           test -f "$APK" || { echo "::error::$APK was not produced"; exit 1; }
@@ -170,6 +170,10 @@ jobs:
           echo "--- aapt2 dump badging ---"
           BADGING=$("$BT/aapt2" dump badging "$APK")
           echo "$BADGING" | grep -E "^package:"
+          VER=$(echo "$BADGING" | sed -nE "s/^package:.* versionName='([^']+)'.*/\1/p")
+          if [ "$VER" != "${{ needs.version.outputs.base }}" ]; then
+            echo "::error::APK versionName '$VER' does not match Claude/VERSION '${{ needs.version.outputs.base }}'"; exit 1
+          fi
           echo "--- apksigner verify ---"
           CERTS=$("$BT/apksigner" verify --verbose --print-certs "$APK")
           echo "$CERTS" | grep -iE "verified using|signer #1 certificate (dn|sha-256)" || echo "$CERTS"

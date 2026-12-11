@@ -1,14 +1,15 @@
 {
   "name": "kavach-desktop",
   "productName": "Kavach Desktop",
-  "version": "1.0.1",
+  "version": "1.6.2",
   "description": "Kavach parent app for Windows: live SMS, calls, battery and Locate now from the paired child phone.",
   "author": "Krishna Dipayan Bhunia",
   "license": "UNLICENSED",
   "private": true,
   "main": "src/main.js",
   "scripts": {
-    "build:renderer": "esbuild src/renderer/app.js --bundle --outfile=build/app.js --format=iife --platform=browser --target=chrome120 --loader:.png=dataurl --minify",
+    "sync-version": "node scripts/sync-version.js",
+    "build:renderer": "npm run sync-version && esbuild src/renderer/app.js --bundle --outfile=build/app.js --format=iife --platform=browser --target=chrome120 --loader:.png=dataurl --minify",
     "start": "npm run build:renderer && electron .",
     "test": "node --test test/*.test.js",
     "dist": "npm run build:renderer && electron-builder --win portable --x64 --publish never"

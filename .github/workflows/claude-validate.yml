@@ -45,3 +45,17 @@ jobs:
             echo "firestore.rules: rules_version missing"
             exit 1
           fi
+
+      - name: One shared version for every app
+        run: |
+          V=$(tr -d ' \r\n' < Claude/VERSION)
+          echo "$V" | grep -Eq '^[0-9]+\.[0-9]+(\.[0-9]+)?$' || { echo "Claude/VERSION must be x.y or x.y.z, got '$V'"; exit 1; }
+          SEMVER=$V; [ "$(echo "$V" | tr -cd '.' | wc -c)" = "1" ] && SEMVER="$V.0"
+          P=$(python3 -c "import json; print(json.load(open('Claude/windows/receiver/package.json'))['version'])")
+          if [ "$P" != "$SEMVER" ]; then
+            echo "Kavach Desktop package.json version $P does not match Claude/VERSION $V - run 'npm run sync-version' in Claude/windows/receiver"; exit 1
+          fi
+          for g in Claude/android/sender/app/build.gradle.kts Claude/android/receiver/app/build.gradle.kts; do
+            grep -q 'versionName = kavachVersion' "$g" || { echo "$g must take versionName from Claude/VERSION"; exit 1; }
+          done
+          echo "All apps share version $V"
