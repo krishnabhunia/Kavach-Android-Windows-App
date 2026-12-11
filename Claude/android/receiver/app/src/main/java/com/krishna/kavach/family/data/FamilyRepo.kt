@@ -16,6 +16,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.WriteBatch
 import java.util.concurrent.Executors
@@ -145,18 +146,22 @@ class FamilyRepo {
 
     // --- Duplicate pairing merge ---
 
+    /** Progress of a running merge. Lifecycle-independent: whichever activity is current receives it. */
+    interface MergeListener {
+        fun onMergeStep(step: MergeStep)
+        fun onMergeDone(error: String?)
+    }
+
     /**
      * Moves each [MergeStep.from] record's sms/calls/locations into [MergeStep.into]
      * page by page (server reads only; ids already present are skipped; copies
      * carry mergedFrom), deletes each copied page, then deletes the old record.
      * Runs on a background thread; at most one merge runs per app process.
-     * Safe to interrupt and re-run. Callbacks arrive on the main thread.
+     * Progress goes to [mergeListener] on the main thread, read at delivery time,
+     * so an activity recreated mid-merge still hears the result.
+     * Safe to interrupt and re-run. Returns false if nothing was started.
      */
-    fun runMerges(
-        steps: List<MergeStep>,
-        onStep: (MergeStep) -> Unit,
-        onDone: (error: String?) -> Unit
-    ): Boolean {
+    fun runMerges(steps: List<MergeStep>): Boolean {
         val owner = uid() ?: return false
         if (steps.isEmpty() || !MERGE_RUNNING.compareAndSet(false, true)) return false
         val main = Handler(Looper.getMainLooper())
@@ -166,14 +171,14 @@ class FamilyRepo {
             try {
                 for (step in steps) {
                     if (!alive()) break
-                    main.post { onStep(step) }
+                    main.post { mergeListener?.onMergeStep(step) }
                     mergeOne(step, alive)
                 }
             } catch (e: Exception) {
                 error = describe("Merging an older pairing", (e.cause as? Exception) ?: e)
             } finally {
                 MERGE_RUNNING.set(false)
-                main.post { onDone(error) }
+                main.post { mergeListener?.onMergeDone(error) }
             }
         }
         return true
@@ -181,8 +186,23 @@ class FamilyRepo {
 
     private fun <T> await(task: Task<T>): T = Tasks.await(task, MERGE_TIMEOUT_S, TimeUnit.SECONDS)
 
+    /**
+     * Cross-client safety (Family and Desktop may both be merging): the target
+     * must exist and must not itself be on its way into a newer pairing. It is
+     * re-checked after every copied page; if it changed, the page is NOT
+     * deleted from the source, so no history ends up under a deleted record.
+     */
+    private fun assertTargetStays(into: String) {
+        val t = await(db.collection("devices").document(into).get(Source.SERVER))
+        if (!t.exists() || t.get("mergedInto") != null) {
+            throw IllegalStateException("the newest pairing changed while merging; will re-check")
+        }
+    }
+
     private fun mergeOne(step: MergeStep, alive: () -> Boolean) {
         val devices = db.collection("devices")
+        assertTargetStays(step.into)
+        await(devices.document(step.from).set(mapOf("mergedInto" to step.into), SetOptions.merge()))
         for (coll in DeviceMerge.COLLECTIONS) {
             val src = devices.document(step.from).collection(coll)
             val dst = devices.document(step.into).collection(coll)
@@ -197,6 +217,7 @@ class FamilyRepo {
                 commitInBatches(copies) { b, d ->
                     b.set(dst.document(d.id), (d.data ?: emptyMap()) + ("mergedFrom" to step.from))
                 }
+                assertTargetStays(step.into)
                 commitInBatches(page) { b, d -> b.delete(d.reference) }
             }
         }
@@ -234,5 +255,11 @@ class FamilyRepo {
         private const val MERGE_TIMEOUT_S = 60L
         private val MERGE_RUNNING = AtomicBoolean(false)
         private val MERGE_EXECUTOR = Executors.newSingleThreadExecutor()
+
+        /** Set by the current activity; survives activity recreation. */
+        @Volatile var mergeListener: MergeListener? = null
+
+        /** elapsedRealtime before which a failed merge is not retried (process-wide). */
+        @Volatile var mergeRetryAt = 0L
     }
 }

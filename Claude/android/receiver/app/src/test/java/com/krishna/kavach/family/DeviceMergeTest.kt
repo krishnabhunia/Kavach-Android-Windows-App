@@ -23,7 +23,7 @@ class DeviceMergeTest {
             )
         )
         assertEquals(
-            listOf(MergeStep("old", "new", "same-phone"), MergeStep("older", "new", "same-phone")),
+            listOf(MergeStep("old", "new"), MergeStep("older", "new")),
             plan
         )
     }
@@ -35,24 +35,9 @@ class DeviceMergeTest {
     }
 
     @Test
-    fun legacy_mergesIntoOnlySameNamePhonePairedAfterItWentSilent() {
-        assertEquals(
-            listOf(MergeStep("legacy", "new", "legacy-same-name")),
-            DeviceMerge.plan(listOf(dev("legacy", null, "SM-A515F", null, 1000), dev("new", "abc", "SM-A515F", 2000, 2500)))
-        )
-        // still reporting after the new pairing -> a different phone
-        assertTrue(DeviceMerge.plan(listOf(dev("legacy", null, "SM-A515F", null, 5000), dev("new", "abc", "SM-A515F", 2000))).isEmpty())
-    }
-
-    @Test
-    fun legacy_ambiguousOrDifferentName_leftAlone() {
-        assertTrue(
-            DeviceMerge.plan(
-                listOf(dev("legacy", null, "SM-A515F", null, 1000), dev("n1", "a", "SM-A515F", 2000), dev("n2", "b", "SM-A515F", 3000))
-            ).isEmpty()
-        )
-        assertTrue(DeviceMerge.plan(listOf(dev("legacy", null, "Pixel 7", null, 1000), dev("n1", "a", "SM-A515F", 2000))).isEmpty())
-        assertTrue(DeviceMerge.plan(listOf(dev("l1", null, "X", null, 1), dev("l2", null, "X", null, 2))).isEmpty())
+    fun recordsWithoutHwId_neverMergedAutomatically() {
+        assertTrue(DeviceMerge.plan(listOf(dev("legacy", null, "SM-A515F", null, 1000), dev("new", "abc", "SM-A515F", 2000, 2500))).isEmpty())
+        assertTrue(DeviceMerge.plan(listOf(dev("l1", null, "X", null, 1), dev("l2", "  ", "X", null, 2))).isEmpty())
     }
 
     @Test

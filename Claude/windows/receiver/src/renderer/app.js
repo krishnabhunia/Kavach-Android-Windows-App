@@ -28,6 +28,7 @@ import {
   deleteDoc,
   serverTimestamp,
   getDocsFromServer,
+  getDocFromServer,
   writeBatch,
   documentId
 } from 'firebase/firestore';
@@ -78,7 +79,7 @@ const state = {
   smsMode: 'threads',   // 'threads' (Conversations) or 'all'
   openThread: null,     // key of the conversation shown on the right
   convoScrollPending: false, // scroll to the newest message once the SMS tab is visible
-  merge: { running: false, gen: 0, retryAt: 0 }
+  merge: { running: false, gen: 0, retryAt: 0, retryTimer: null }
 };
 
 // ---------- small helpers ----------
@@ -385,7 +386,12 @@ function onDevices(snap) {
  */
 function maybeMergeDuplicates(list) {
   const m = state.merge;
-  if (m.running || Date.now() < m.retryAt) return;
+  if (m.running || !state.user || !state.db) return;
+  if (Date.now() < m.retryAt) {
+    clearTimeout(m.retryTimer);
+    m.retryTimer = setTimeout(() => maybeMergeDuplicates(state.devices), m.retryAt - Date.now() + 500);
+    return;
+  }
   const plan = planMerges(list.map((d) => ({
     id: d.childId,
     hwId: d.data.hwId || null,
@@ -409,7 +415,8 @@ function maybeMergeDuplicates(list) {
     log('Duplicate merge failed', e);
     state.merge.retryAt = Date.now() + MERGE_RETRY_MS;
     setMergeStatus(describe('Merging an older pairing', e) + ' Will retry in 30 s.');
-    setTimeout(() => { if (gen === state.merge.gen) maybeMergeDuplicates(state.devices); }, MERGE_RETRY_MS + 500);
+    clearTimeout(state.merge.retryTimer);
+    state.merge.retryTimer = setTimeout(() => { if (gen === state.merge.gen) maybeMergeDuplicates(state.devices); }, MERGE_RETRY_MS + 500);
   }).finally(() => { state.merge.running = false; });
 }
 
@@ -418,7 +425,23 @@ function setMergeStatus(text) {
   show('mergeStatus', !!text);
 }
 
+/**
+ * Cross-client safety (Family and Desktop may both be merging): the source is
+ * marked mergedInto first, and after every copied page the target is re-read.
+ * If the target is gone or is itself being merged away, the page is NOT
+ * deleted from the source - it stays there and is copied to the right record
+ * on the next run - so no history can end up under a deleted record.
+ */
+async function assertTargetStays(into) {
+  const t = await getDocFromServer(doc(state.db, 'devices', into));
+  if (!t.exists() || t.data().mergedInto) {
+    throw new Error('the newest pairing changed while merging; will re-check');
+  }
+}
+
 async function mergeDevice(from, into, alive) {
+  await assertTargetStays(into);
+  await setDoc(doc(state.db, 'devices', from), { mergedInto: into }, { merge: true });
   for (const coll of MERGE_COLLECTIONS) {
     const src = collection(state.db, 'devices', from, coll);
     const dst = collection(state.db, 'devices', into, coll);
@@ -436,6 +459,7 @@ async function mergeDevice(from, into, alive) {
       }
       const copies = page.docs.filter((d) => !present.has(d.id));
       await commitInBatches(copies, (b, d) => b.set(doc(dst, d.id), { ...d.data(), mergedFrom: from }));
+      await assertTargetStays(into);
       await commitInBatches(page.docs, (b, d) => b.delete(d.ref));
     }
   }
