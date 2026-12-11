@@ -240,7 +240,7 @@ class FamilyRepo {
     }
 
     // Firestore rules allow 20 document lookups per batch and the merge-copy rule
-    // needs 2 per write, so batches hold at most MERGE_BATCH writes.
+    // needs 3 per write (new record, old record, old document), so batches hold at most MERGE_BATCH (6) writes.
     private fun commitInBatches(docs: List<DocumentSnapshot>, add: (WriteBatch, DocumentSnapshot) -> Unit) {
         val commits = docs.chunked(MERGE_BATCH).map { chunk ->
             db.batch().also { b -> chunk.forEach { add(b, it) } }.commit()
@@ -266,7 +266,7 @@ class FamilyRepo {
         const val MAX_CODE_ATTEMPTS = 3
         const val SMS_LIMIT = 500L
         private const val MERGE_PAGE = 50L
-        private const val MERGE_BATCH = 10
+        private const val MERGE_BATCH = 6
         private const val MERGE_TIMEOUT_S = 60L
         private val MERGE_RUNNING = AtomicBoolean(false)
         private val MERGE_EXECUTOR = Executors.newSingleThreadExecutor()
