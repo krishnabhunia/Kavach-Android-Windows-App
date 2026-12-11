@@ -9,7 +9,7 @@ import androidx.work.WorkerParameters
 class SentSmsWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
 
     override fun doWork(): Result = try {
-        SentSmsSync.run(applicationContext)
+        SentSmsSync.run(applicationContext, reconcile = true)
         Result.success()
     } catch (e: Exception) {
         Log.e("KavachSentSmsWorker", "Sent SMS worker failed", e)

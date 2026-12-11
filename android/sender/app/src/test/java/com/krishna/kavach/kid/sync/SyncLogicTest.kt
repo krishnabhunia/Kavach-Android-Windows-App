@@ -1,6 +1,8 @@
 package com.krishna.kavach.kid.sync
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.util.concurrent.TimeUnit
@@ -21,6 +23,18 @@ class SyncLogicTest {
         assertEquals(now - TimeUnit.HOURS.toMillis(SentSmsSync.FIRST_RUN_WINDOW_HOURS), since)
         // Once a last id is known, there is no time floor (id-based incremental sync).
         assertNull(SentSmsSync.firstRunSince(500L, now))
+    }
+
+    @Test
+    fun shouldSetBaseline_onlyOnEmptyFirstRun() {
+        // First run with no sent messages → set the baseline so we start fresh.
+        assertTrue(SentSmsSync.shouldSetBaseline(firstRun = true, sawAnyRow = false))
+        // First run that saw a row (e.g. an upload then failed) → do NOT set it,
+        // or the failed message would be skipped forever.
+        assertFalse(SentSmsSync.shouldSetBaseline(firstRun = true, sawAnyRow = true))
+        // Not a first run → never set the baseline here.
+        assertFalse(SentSmsSync.shouldSetBaseline(firstRun = false, sawAnyRow = false))
+        assertFalse(SentSmsSync.shouldSetBaseline(firstRun = false, sawAnyRow = true))
     }
 
     @Test
