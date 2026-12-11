@@ -129,7 +129,9 @@ class FirebaseRepo {
                     "level" to level,
                     "charging" to charging,
                     "ts" to FieldValue.serverTimestamp()
-                )
+                ),
+                // Every battery report doubles as a heartbeat for the parents' "silent for 24 h" alert.
+                "lastSeen" to FieldValue.serverTimestamp()
             ),
             SetOptions.merge()
         ).addOnSuccessListener { onDone(true) }

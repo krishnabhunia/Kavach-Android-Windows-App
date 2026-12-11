@@ -202,7 +202,12 @@ class MainActivity : AppCompatActivity() {
             startAddAccount()
             return
         }
-        if (addingKey != null) { showAuth(adding = true); return }
+        addingKey?.let { key ->
+            // Restored after a rotation: listen again, and pick up a sign-in that finished meanwhile.
+            listenAuth(key)
+            if (Accounts.auth(key).currentUser != null) onSignedIn() else showAuth(adding = true)
+            return
+        }
         showActive()
     }
 

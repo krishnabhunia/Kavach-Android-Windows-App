@@ -81,13 +81,21 @@ class SyncService : Service() {
 
         h.post(syncNow) // catch up on anything sent while the service was down
 
+        attachListeners()
+    }
+
+    /**
+     * Needs the anonymous sign-in: on a fresh install it may not be done yet, so
+     * this runs again on every start command (Kavach Kid restarts the service
+     * once sign-in completes) until both listeners are attached.
+     */
+    private fun attachListeners() {
         // Notice at once when the parent removes this phone (stops uploading).
-        pairListener = runCatching { PairState.listen(this) }
+        if (pairListener == null) pairListener = runCatching { PairState.listen(this) }
             .onFailure { e -> Log.e(TAG, "Pairing watch failed", e) }
             .getOrNull()
-
         // Answer the parent's "Locate now" within seconds (no push or server needed).
-        locateListener = runCatching { LocateResponder.listen(this) }
+        if (locateListener == null) locateListener = runCatching { LocateResponder.listen(this) }
             .onFailure { e -> Log.e(TAG, "Locate listener failed", e) }
             .getOrNull()
     }
@@ -115,7 +123,10 @@ class SyncService : Service() {
         return false
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (worker != null) attachListeners()
+        return START_STICKY
+    }
 
     override fun onDestroy() {
         locateListener?.remove()

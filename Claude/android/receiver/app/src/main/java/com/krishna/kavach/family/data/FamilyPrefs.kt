@@ -28,6 +28,8 @@ object FamilyPrefs {
     /** Per account+child cursors for the alert check ("what was already alerted"). */
     fun cursor(c: Context, key: String): Long = p(c).getLong("cur_$key", -1L)
     fun setCursor(c: Context, key: String, v: Long) = p(c).edit().putLong("cur_$key", v).apply()
+    fun cursorIds(c: Context, key: String): Set<String> = p(c).getStringSet("ids_$key", emptySet()).orEmpty()
+    fun setCursorIds(c: Context, key: String, ids: Set<String>) = p(c).edit().putStringSet("ids_$key", ids).apply()
     fun flag(c: Context, key: String): Boolean = p(c).getBoolean("flag_$key", false)
     fun setFlag(c: Context, key: String, v: Boolean) = p(c).edit().putBoolean("flag_$key", v).apply()
 }

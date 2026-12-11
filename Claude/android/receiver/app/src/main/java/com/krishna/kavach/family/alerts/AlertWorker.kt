@@ -32,6 +32,12 @@ import com.krishna.kavach.family.data.SmsFormat
 import java.util.Date
 import java.util.concurrent.TimeUnit
 
+/** Whether a record after the saved cursor still needs an alert (pure, unit-tested). */
+object AlertCursor {
+    fun isNew(ts: Long, id: String, cursor: Long, seenAtCursor: Set<String>): Boolean =
+        ts > cursor || (ts == cursor && id !in seenAtCursor)
+}
+
 /**
  * Alerts for every signed-in account, checked every 15 minutes (Android's
  * shortest background interval; no server needed): new SMS, missed / rejected
@@ -99,17 +105,26 @@ class AlertWorker(context: Context, params: WorkerParameters) : Worker(context, 
     ) {
         val cursor = FamilyPrefs.cursor(ctx, cursorKey)
         if (cursor < 0) { FamilyPrefs.setCursor(ctx, cursorKey, System.currentTimeMillis()); return }
+        // Millisecond cursor + the ids already alerted at that millisecond: server
+        // timestamps are finer than a millisecond, so ">=" plus the id check never
+        // repeats an alert and never skips one.
+        val seen = FamilyPrefs.cursorIds(ctx, cursorKey)
         val docs = Tasks.await(
-            coll.whereGreaterThan("ts", Timestamp(Date(cursor))).orderBy("ts", Query.Direction.ASCENDING).limit(MAX_PER_CHECK).get(),
+            coll.whereGreaterThanOrEqualTo("ts", Timestamp(Date(cursor))).orderBy("ts", Query.Direction.ASCENDING)
+                .limit(MAX_PER_CHECK + seen.size).get(),
             30, TimeUnit.SECONDS
         ).documents
         var newest = cursor
+        val atNewest = HashSet(seen)
         docs.forEach { doc ->
             val ts = doc.getTimestamp("ts")?.toDate()?.time ?: return@forEach
-            if (ts > newest) newest = ts
+            if (!AlertCursor.isNew(ts, doc.id, cursor, seen)) return@forEach
+            if (ts > newest) { newest = ts; atNewest.clear() }
+            if (ts == newest) atNewest += doc.id
             onNew(doc)
         }
-        if (newest > cursor) FamilyPrefs.setCursor(ctx, cursorKey, newest)
+        FamilyPrefs.setCursor(ctx, cursorKey, newest)
+        FamilyPrefs.setCursorIds(ctx, cursorKey, atNewest)
     }
 
     companion object {

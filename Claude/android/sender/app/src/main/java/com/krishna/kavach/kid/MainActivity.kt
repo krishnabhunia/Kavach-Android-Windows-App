@@ -64,6 +64,8 @@ class MainActivity : AppCompatActivity() {
                     if (s.level >= 0) repo.updateBattery(uid, s.level, s.charging)
                 }
                 refreshStatus(uid)
+                // Signed in now: let the real-time service attach its listeners.
+                SyncMode.apply(this)
                 // Answer any "Locate now" that waited while the phone was idle.
                 LocateResponder.checkOnce(this)
             },

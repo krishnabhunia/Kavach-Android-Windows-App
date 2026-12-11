@@ -70,3 +70,13 @@ class SettingsLogicTest {
         assertEquals("https://www.google.com/maps/search/?api=1&query=18.5,73.8", FamilyText.mapsUrl(18.5, 73.8))
     }
 }
+
+class AlertCursorTest {
+    @Test fun cursorNeverRepeatsOrSkips() {
+        val c = 1_000L
+        org.junit.Assert.assertTrue(com.krishna.kavach.family.alerts.AlertCursor.isNew(1_001L, "a", c, setOf("x")))
+        org.junit.Assert.assertFalse(com.krishna.kavach.family.alerts.AlertCursor.isNew(1_000L, "x", c, setOf("x")))
+        org.junit.Assert.assertTrue(com.krishna.kavach.family.alerts.AlertCursor.isNew(1_000L, "y", c, setOf("x")))
+        org.junit.Assert.assertFalse(com.krishna.kavach.family.alerts.AlertCursor.isNew(999L, "z", c, emptySet()))
+    }
+}
