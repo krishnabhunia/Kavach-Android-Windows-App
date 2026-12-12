@@ -55,8 +55,10 @@ Pairing the same phone again (reinstall, cleared data) creates a new
 automatically and merge them (`merge.js` / `DeviceMerge.kt`, same rules):
 
 - Only records with the **same `hwId`** (Android ID — unchanged by a reinstall)
-  are one phone: every older record merges into the newest (`pairedAt`, else
-  `lastSeen`). Records without `hwId` (from before Kavach Kid 1.6.0) are never
+  are one phone: every older record merges into the newest `pairedAt`. Only the
+  server sets `pairedAt` (at pairing; the rules then lock it), so a phone cannot
+  make its record look newer; a record without it counts as oldest. `hwId` is
+  fixed once set. Records without `hwId` (from before Kavach Kid 1.6.0) are never
   merged automatically — a model-name match cannot prove it is the same phone.
 
 Merging:

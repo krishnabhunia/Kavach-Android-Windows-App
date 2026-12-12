@@ -55,4 +55,12 @@ class DeviceMergeTest {
         assertFalse(DeviceMerge.sameRecord(a, a + ("extra" to 1L)))
         assertFalse(DeviceMerge.sameRecord(a, a - "ts"))
     }
+
+    @Test
+    fun onlyServerPairedAtOrders_phoneWrittenLastSeenCannotWin() {
+        assertEquals(
+            listOf(MergeStep("tampered", "current")),
+            DeviceMerge.plan(listOf(dev("current", "abc", "X", 2000, 2100), dev("tampered", "abc", "X", null, 9_000_000_000_000)))
+        )
+    }
 }

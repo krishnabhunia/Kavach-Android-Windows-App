@@ -1,7 +1,7 @@
 // Firestore rules tests for the duplicate-pairing merge (run by claude-validate):
 //   npm ci && npm test        (starts the Firestore emulator; needs Java)
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, setDoc, getDoc, deleteDoc, writeBatch, Timestamp } from 'firebase/firestore';
+import { doc, setDoc, getDoc, deleteDoc, writeBatch, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { readFileSync } from 'fs';
 
 const env = await initializeTestEnvironment({ projectId: 'demo-kavach', firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } });
@@ -48,6 +48,19 @@ await t('parent deletes old telemetry and record', (async () => {
 await t('deleted record reads as denied (handled as gone by the apps)', assertFails(getDoc(doc(parent(), 'devices/old'))));
 await t('child still writes its own sms', assertSucceeds(setDoc(doc(env.authenticatedContext('kidNew').firestore(), 'devices/new/sms/k1'), sms)));
 await t('other parent cannot copy', assertFails(setDoc(doc(env.authenticatedContext('stranger').firestore(), 'devices/new/sms/b0'), { ...sms, body: 'b0', mergedFrom: 'old' })));
+
+// --- server-owned pairedAt, fixed hwId ---
+await env.clearFirestore();
+const kid = env.authenticatedContext('kidX').firestore();
+await t('child creates its record without pairedAt', assertSucceeds(setDoc(doc(kid, 'devices/x'), { deviceUid: 'kidX', name: 'X', hwId: 'HWX' })));
+await t('child cannot create a record with its own pairedAt', assertFails(setDoc(doc(env.authenticatedContext('kidY').firestore(), 'devices/y'), { deviceUid: 'kidY', pairedAt: Timestamp.fromMillis(9e12) })));
+await t('unpaired child may update its token and battery', assertSucceeds(setDoc(doc(kid, 'devices/x'), { fcmToken: 'tok', battery: 80 }, { merge: true })));
+await t('unpaired child cannot set pairedAt without an owner', assertFails(setDoc(doc(kid, 'devices/x'), { pairedAt: serverTimestamp() }, { merge: true })));
+await t('pairing with a client-chosen pairedAt is refused', assertFails(setDoc(doc(kid, 'devices/x'), { ownerUid: 'parent', pairedAt: Timestamp.fromMillis(9e12) }, { merge: true })));
+await t('pairing with the server time is allowed', assertSucceeds(setDoc(doc(kid, 'devices/x'), { ownerUid: 'parent', pairedAt: serverTimestamp() }, { merge: true })));
+await t('child cannot move pairedAt later', assertFails(setDoc(doc(kid, 'devices/x'), { pairedAt: Timestamp.fromMillis(9e12) }, { merge: true })));
+await t('child cannot change its hwId once set', assertFails(setDoc(doc(kid, 'devices/x'), { hwId: 'OTHER' }, { merge: true })));
+await t('child still updates battery / lastSeen', assertSucceeds(setDoc(doc(kid, 'devices/x'), { battery: { level: 50 }, lastSeen: serverTimestamp() }, { merge: true })));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 await env.cleanup();

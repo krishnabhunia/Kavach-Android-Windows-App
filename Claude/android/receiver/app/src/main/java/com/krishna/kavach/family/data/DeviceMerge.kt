@@ -7,7 +7,7 @@ data class MergeStep(val from: String, val into: String)
  * Duplicate pairing merge planner (pure, unit-tested). Same rules as Kavach
  * Desktop's src/shared/merge.js: only records with the SAME hwId (Android ID,
  * unchanged by a reinstall) are one phone; every older one merges into the
- * newest (latest pairedAt, else lastSeen). Records without hwId (before Kavach
+ * newest (latest pairedAt, which only the server sets). Records without hwId (before Kavach
  * Kid 1.6.0) are never merged automatically - a name match is not proof.
  */
 object DeviceMerge {
@@ -15,7 +15,9 @@ object DeviceMerge {
     /** Telemetry moved by a merge. Commands are never moved. */
     val COLLECTIONS = listOf("sms", "calls", "locations")
 
-    private fun recency(d: ChildDevice): Long = d.pairedAt ?: d.lastSeen ?: 0L
+    // Only pairedAt counts: the Firestore rules let the server alone set it (at pairing)
+    // and never change it, whereas lastSeen is written by the phone. No pairedAt = oldest.
+    private fun recency(d: ChildDevice): Long = d.pairedAt ?: 0L
 
     fun plan(devices: List<ChildDevice>): List<MergeStep> =
         devices.filter { !it.hwId.isNullOrBlank() }
