@@ -5,7 +5,6 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
-import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -15,7 +14,6 @@ import com.krishna.kavach.kid.capture.BatteryReader
 import com.krishna.kavach.kid.capture.BatteryReceiver
 import com.krishna.kavach.kid.data.FirebaseRepo
 import com.krishna.kavach.kid.data.PairState
-import com.krishna.kavach.kid.data.Permissions
 import com.krishna.kavach.kid.databinding.ActivityMainBinding
 import com.krishna.kavach.kid.location.LocateResponder
 import com.krishna.kavach.kid.sync.SentSmsSync
@@ -24,8 +22,11 @@ import com.krishna.kavach.update.UpdatePrefs
 import com.krishna.kavach.update.Updater
 
 /**
- * Kavach Kid main screen: status only (paired or not, what is shared), the
- * consent notice and a permissions summary. Everything else is in Settings (⚙).
+ * Discreet home screen: it looks like a plain "Device Services" system utility —
+ * no mention of monitoring, a parent, SMS, calls or location, and (with the
+ * default No-notification sync mode) no permanent notification. The parent
+ * reaches pairing, permissions, sync mode, updates and About Us by
+ * long-pressing the screen (hidden entry to Settings).
  */
 class MainActivity : AppCompatActivity() {
 
@@ -34,22 +35,22 @@ class MainActivity : AppCompatActivity() {
     private var batteryReceiver: BatteryReceiver? = null
 
     private val permissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { renderPermissions() }
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        binding.versionText.text = BuildConfig.VERSION_NAME
+
+        // Hidden entry: long-press anywhere opens Settings (pairing, permissions, …).
+        binding.content.setOnLongClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+            true
+        }
 
         if (savedInstanceState == null) requestPermissions()
         startSignIn()
-        binding.settingsButton.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
-        binding.openPairButton.setOnClickListener {
-            startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_OPEN, SettingsActivity.GROUP_PAIRING))
-        }
-        binding.permSummary.setOnClickListener {
-            startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_OPEN, SettingsActivity.GROUP_PERMISSIONS))
-        }
     }
 
     private fun startSignIn() {
@@ -64,9 +65,7 @@ class MainActivity : AppCompatActivity() {
                     if (s.level >= 0) repo.updateBattery(uid, s.level, s.charging)
                 }
                 refreshStatus(uid)
-                // Signed in now: let the real-time service attach its listeners.
                 SyncMode.apply(this)
-                // Answer any "Locate now" that waited while the phone was idle.
                 LocateResponder.checkOnce(this)
             },
             onError = ::showError
@@ -75,9 +74,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        // Plug/unplug can't be caught in the manifest on Android 8+, so register live.
         batteryReceiver = BatteryReceiver.register(this)
-        // Start/stop the chosen sync mode, and catch up on sent SMS in the background.
         SyncMode.apply(this)
         UpdatePrefs.setMayNotify(this, SyncMode.load(this) == SyncMode.REALTIME)
         Updater.schedule(this, APP_KEY, getString(R.string.app_name))
@@ -85,7 +82,6 @@ class MainActivity : AppCompatActivity() {
             Thread { runCatching { SentSmsSync.run(this) } }.start()
         }
         repo.uid()?.let(::refreshStatus)
-        renderPermissions()
     }
 
     override fun onStop() {
@@ -107,29 +103,16 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    /** Neutral status — the same wording whether paired or not, so nothing is revealed. */
     private fun renderStatus(paired: Boolean) {
-        binding.statusText.text = getString(if (paired) R.string.status_active else R.string.status_unpaired)
-        binding.statusText.setTextColor(ContextCompat.getColor(this, if (paired) R.color.kavach_green else R.color.kavach_muted))
-        binding.statusDetail.text = getString(
-            when {
-                !paired -> R.string.detail_unpaired
-                SyncMode.load(this) == SyncMode.REALTIME -> R.string.detail_active_realtime
-                else -> R.string.detail_active_periodic
-            }
-        )
-        binding.openPairButton.visibility = if (paired) View.GONE else View.VISIBLE
+        binding.statusText.text = getString(R.string.svc_running)
+        binding.statusText.setTextColor(ContextCompat.getColor(this, R.color.kavach_muted))
+        binding.statusDetail.text = getString(if (paired) R.string.svc_detail_ok else R.string.svc_detail_setup)
     }
 
-    private fun renderPermissions() {
-        val need = Permissions.needAttention(Permissions.check(this))
-        binding.permSummary.text = if (need == 0) getString(R.string.perm_all_ok) else getString(R.string.perm_need, need)
-        binding.permSummary.setTextColor(ContextCompat.getColor(this, if (need == 0) R.color.kavach_green else R.color.kavach_error))
-    }
-
-    /** Shows a backend failure on screen instead of failing silently. */
+    /** A backend failure stays quiet on screen (a toast only), to avoid revealing the app. */
     private fun showError(message: String) = runOnUiThread {
-        binding.statusText.text = message
-        binding.statusText.setTextColor(ContextCompat.getColor(this, R.color.kavach_error))
+        Log.e(TAG, message)
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 

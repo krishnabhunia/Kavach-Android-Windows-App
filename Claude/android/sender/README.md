@@ -19,9 +19,19 @@ uploads them to Firestore. Transparent status UI.
 
 Code lands in Phases 2–3. See [`../../docs/DESIGN.md`](../../docs/DESIGN.md).
 
-## Settings (1.11.0)
+## Discreet mode (1.13.0)
 
-The main screen shows only the status, the consent notice and a permissions summary. ⚙ opens
+Kavach Kid ships as a plain system-looking utility so a child or a stranger is unlikely to spot it:
+- App name **Device Services**, neutral grey gear icon.
+- A plain "Service running" home screen - no mention of monitoring, a parent, SMS, calls or location.
+- Default sync mode is **No-notification** (periodic): nothing permanent shows. Real-time mode is opt-in and shows a silent, unbranded "Device Services" notification.
+- Settings (pairing, permissions, sync mode, updates, About Us) open by **long-pressing** the home screen (hidden entry).
+
+What still reveals it: Android always lists the app's permissions under Settings -> Apps, and the app appears in the full app list; that can't be hidden. This is for a parent monitoring their own minor child's phone.
+
+## Settings
+
+The ⚙ Settings (reached by long-pressing the home screen) opens
 Settings: **Permissions check** (SMS, call log, location "Allow all the time", battery
 unrestricted, notifications — each with a Fix button), **Sync mode**, **Pairing** (enter the
 parent's code; unpairing is done from the parent app), **Updates** (incl. other versions) and

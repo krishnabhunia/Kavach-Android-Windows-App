@@ -19,6 +19,7 @@ name: Claude Kavach - build and release
 #
 # Secrets (Settings -> Secrets and variables -> Actions):
 #   GOOGLE_SERVICES_JSON       the real google-services.json (both Android apps)
+#   KAVACH_DESKTOP_CONFIG      the real Firebase web config JSON (Kavach Desktop; not a secret, safe to commit instead)
 #   KAVACH_KEYSTORE_BASE64     base64 of kavach-release.jks
 #   KAVACH_KEYSTORE_PASSWORD   keystore password
 #   KAVACH_KEY_ALIAS           key alias (kavach)
@@ -217,6 +218,31 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: Firebase config (baked into the exe)
+        id: dconfig
+        shell: bash
+        env:
+          KAVACH_DESKTOP_CONFIG: ${{ secrets.KAVACH_DESKTOP_CONFIG }}
+        run: |
+          # The secret, if set, overwrites the committed file. A real config may
+          # instead be committed over the placeholder; either way the kind is read
+          # back from the final firebase-config.json so the release gate can block
+          # a placeholder build (there is no in-app config entry to fix it later).
+          if [ -n "$KAVACH_DESKTOP_CONFIG" ]; then
+            printf '%s' "$KAVACH_DESKTOP_CONFIG" > firebase-config.json
+          fi
+          KIND=$(node -e "
+            const c = require('./firebase-config.json');
+            for (const k of ['apiKey','authDomain','projectId','appId']) if (!c[k]) { console.error('missing '+k); process.exit(2); }
+            process.stdout.write(/placeholder|dummy|REPLACE/i.test(c.apiKey) ? 'placeholder' : 'real');
+          ") || { echo "::error::firebase-config.json is missing required keys"; exit 1; }
+          echo "kind=$KIND" >> "$GITHUB_OUTPUT"
+          if [ "$KIND" = "real" ]; then
+            echo "Baked in the real Firebase web config (project $(node -p "require('./firebase-config.json').projectId"))."
+          else
+            echo "::warning::KAVACH_DESKTOP_CONFIG secret not set (and the committed config is a placeholder): Kavach Desktop cannot connect to Firebase and is not releasable. Set the secret, or commit the real web config over firebase-config.json."
+          fi
+
       - name: Unit tests
         run: npm test
 
@@ -233,8 +259,9 @@ jobs:
           test -f "dist/KavachDesktop_Setup_${VER}.exe" || { echo "::error::installer exe missing"; exit 1; }
           cp "dist/KavachDesktop_${VER}.exe" "$OUT/portable/KavachDesktop_${VER}.exe"
           cp "dist/KavachDesktop_Setup_${VER}.exe" "$OUT/windows-x64/KavachDesktop_${VER}.exe"
-          echo "portable/KavachDesktop_${VER}.exe|n/a|n/a" > "$OUT/_status/KavachDesktop-portable.txt"
-          echo "windows-x64/KavachDesktop_${VER}.exe (installer)|n/a|n/a" > "$OUT/_status/KavachDesktop-x64.txt"
+          CONF="${{ steps.dconfig.outputs.kind }}"
+          echo "portable/KavachDesktop_${VER}.exe|n/a|${CONF}" > "$OUT/_status/KavachDesktop-portable.txt"
+          echo "windows-x64/KavachDesktop_${VER}.exe (installer)|n/a|${CONF}" > "$OUT/_status/KavachDesktop-x64.txt"
 
       - name: Upload part
         uses: actions/upload-artifact@v7

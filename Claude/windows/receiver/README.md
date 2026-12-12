@@ -11,7 +11,7 @@ Parent app for Windows. Part of the **first release** together with Kavach Kid
 
 | SrNo. | Feature | Source in Firestore |
 |-------|---------|---------------------|
-| 1 | Email + password sign-in (same parent account as the phone apps) | Firebase Auth |
+| 1 | Email + password sign-in (same parent account as the phone apps). The Firebase project is **baked into the build** (`firebase-config.json`); there is no first-run config screen and no way to change the project. | Firebase Auth |
 | 2 | Pairing code (6 characters, no look-alikes), retired once a child pairs | `pairingCodes/{code}` |
 | 3 | Child picker, battery level / charging, last seen | `devices/{childId}` |
 | 4 | Live SMS: **Conversations** (contacts on the left, chat bubbles on the right; received left, sent right) or **All messages** feed | `devices/{childId}/sms` |
@@ -24,10 +24,10 @@ Parent app for Windows. Part of the **first release** together with Kavach Kid
 
 ## First run on a PC
 
-1. Firebase console → Project settings → Your apps → **Add app → Web**, then copy the `firebaseConfig` object.
-2. Start `KavachDesktop_1.0.1.exe` and paste the config (saved once per PC in the app's data folder).
-   Alternative: put it as `firebase-config.json` next to the `.exe`.
-3. Sign in with the parent account (Authentication → **Email/Password** must be enabled).
+1. Install `KavachDesktop_Setup_x.y.z.exe` (or run the portable `KavachDesktop_x.y.z.exe`).
+2. Sign in with the parent account (Firebase Authentication -> **Email/Password** must be enabled).
+
+The Firebase project is compiled in: CI writes `firebase-config.json` from the `KAVACH_DESKTOP_CONFIG` secret at build time (a dev build reads the copy in the repo). A Firebase **web** config is not a secret, so it can also just be committed.
 
 ## Locate now — how the phone answers
 
