@@ -41,7 +41,7 @@ class SyncLogicTest {
     fun syncMode_keysRoundTrip() {
         assertEquals(SyncMode.REALTIME, SyncMode.fromKey("realtime"))
         assertEquals(SyncMode.PERIODIC, SyncMode.fromKey("periodic"))
-        // Unknown / missing falls back to the default (real-time).
+        // Unknown / missing falls back to the default (no-notification).
         assertEquals(SyncMode.DEFAULT, SyncMode.fromKey(null))
         assertEquals(SyncMode.DEFAULT, SyncMode.fromKey("nonsense"))
         assertEquals(SyncMode.PERIODIC, SyncMode.DEFAULT)   // discreet: no permanent notification
