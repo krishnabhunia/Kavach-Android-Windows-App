@@ -2,7 +2,6 @@ package com.krishna.kavach.family.data
 
 /** Child-phone names and alert rules (pure, unit-tested; mirrored in Kavach Desktop). */
 object DeviceNames {
-    const val REMOVE_WORD = "REMOVE"
     const val BATTERY_LOW = 15
     const val SILENT_AFTER_MS = 24 * 60 * 60 * 1000L
 
@@ -16,7 +15,11 @@ object DeviceNames {
         return if (t.length in 1..40) t else null
     }
 
-    fun isRemoveConfirmed(text: String?): Boolean = text.orEmpty().trim() == REMOVE_WORD
+    /** Remove is confirmed by typing the phone's name as shown (any letter case, extra spaces ignored). */
+    fun isRemoveConfirmed(text: String?, name: String?): Boolean {
+        fun norm(v: String?) = v.orEmpty().replace(Regex("\\s+"), " ").trim().lowercase()
+        return norm(name).isNotEmpty() && norm(text) == norm(name)
+    }
 
     /** Alert once per drop below 15% while not charging. */
     fun batteryAlert(prevLevel: Int?, prevCharging: Boolean, level: Int?, charging: Boolean): Boolean {

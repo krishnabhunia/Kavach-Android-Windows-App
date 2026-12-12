@@ -238,13 +238,13 @@ class SettingsActivity : AppCompatActivity() {
             "Deletes this phone's SMS, calls and locations from Kavach on every parent device. Kavach Kid on that phone " +
                 "shows \"Not paired\" and stops reporting. To monitor it again, pair it again.", 14f, Ui.INK)
             .apply { setPadding(0, dp(8), 0, dp(8)) })
-        box.addView(Ui.text(this, "Type ${DeviceNames.REMOVE_WORD} to confirm", 12f, Ui.MUTED))
+        box.addView(Ui.text(this, "Type the phone's name \"${d.name}\" to confirm", 12f, Ui.MUTED))
         val input = EditText(this).apply { isSingleLine = true }
         box.addView(input)
         val status = Ui.text(this, "", 12f, Ui.MUTED)
         box.addView(status)
         val dialog = Ui.sheet(this, "Remove ${d.name}$model?", box, "Remove", danger = true) { dialog, button ->
-            if (!DeviceNames.isRemoveConfirmed(input.text.toString())) return@sheet
+            if (!DeviceNames.isRemoveConfirmed(input.text.toString(), d.name)) return@sheet
             button.isEnabled = false
             dialog.setCancelable(false)
             status.text = "Removing…"
@@ -258,7 +258,7 @@ class SettingsActivity : AppCompatActivity() {
         input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(s: Editable?) { removeButton?.isEnabled = DeviceNames.isRemoveConfirmed(s?.toString()) }
+            override fun afterTextChanged(s: Editable?) { removeButton?.isEnabled = DeviceNames.isRemoveConfirmed(s?.toString(), d.name) }
         })
     }
 
