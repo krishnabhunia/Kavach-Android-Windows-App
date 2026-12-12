@@ -5,7 +5,8 @@ name: Claude Kavach - build and release
 # separately with its own workflow, so the two never conflict. This workflow is
 # scoped to Claude/** and publishes namespaced tags (claude-v<version>).
 #
-# One workflow for every platform (project standard). It builds whatever code
+# One workflow for every platform and every check (project standard: one single
+# CI pipeline). It checks the Claude/ folder (structure, Firestore rules) and builds whatever code
 # exists - Android (Kavach Kid, Kavach Family) and Windows (Kavach Desktop);
 # macOS is skipped until a macOS app exists - and leaves exactly ONE artifact:
 #   Kavach_Claude_<version>.zip  ->  Android/  portable/  windows-x64/  (macOS/ later)
@@ -75,6 +76,80 @@ jobs:
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           echo "is_release=$REL" >> "$GITHUB_OUTPUT"
           echo "Claude Kavach $NAME (release: $REL)"
+
+  # The two checks below were the separate workflow "claude-validate" until 13 Dec 2026. One pipeline runs
+  # everything now (project standard: one single CI pipeline), so a change under Claude/ starts one run, not two.
+  # As before, the build and the release do not wait for them; a failed check still fails the run.
+  structure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Required files present
+        run: |
+          set -e
+          required="Claude/README.md Claude/docs/DESIGN.md Claude/docs/DATA_MODEL.md Claude/docs/SECURITY.md Claude/firebase.json Claude/firebase/firestore.rules Claude/firebase/firestore.indexes.json Claude/android/sender/README.md Claude/android/receiver/README.md Claude/windows/receiver/README.md"
+          for f in $required; do
+            if [ -f "$f" ]; then
+              echo "ok: $f"
+            else
+              echo "missing: $f"
+              exit 1
+            fi
+          done
+
+      - name: JSON files are valid
+        run: |
+          python3 -c "import json; json.load(open('Claude/firebase/firestore.indexes.json')); print('firestore.indexes.json: valid JSON')"
+          python3 -c "import json; json.load(open('Claude/firebase.json')); print('firebase.json: valid JSON')"
+
+      - name: Firestore rules header present
+        run: |
+          if grep -q "rules_version" Claude/firebase/firestore.rules; then
+            echo "firestore.rules: rules_version present"
+          else
+            echo "firestore.rules: rules_version missing"
+            exit 1
+          fi
+
+      - name: One shared version for every app
+        run: |
+          V=$(tr -d ' \r\n' < Claude/VERSION)
+          echo "$V" | grep -Eq '^[0-9]+\.[0-9]+(\.[0-9]+)?$' || { echo "Claude/VERSION must be x.y or x.y.z, got '$V'"; exit 1; }
+          SEMVER=$V; [ "$(echo "$V" | tr -cd '.' | wc -c)" = "1" ] && SEMVER="$V.0"
+          P=$(python3 -c "import json; print(json.load(open('Claude/windows/receiver/package.json'))['version'])")
+          if [ "$P" != "$SEMVER" ]; then
+            echo "Kavach Desktop package.json version $P does not match Claude/VERSION $V - run 'npm run sync-version' in Claude/windows/receiver"; exit 1
+          fi
+          for g in Claude/android/sender/app/build.gradle.kts Claude/android/receiver/app/build.gradle.kts; do
+            grep -q 'versionName = kavachVersion' "$g" || { echo "$g must take versionName from Claude/VERSION"; exit 1; }
+          done
+          echo "All apps share version $V"
+
+  firestore-rules:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Claude/firebase/test
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: Claude/firebase/test/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Firestore rules tests (emulator)
+        run: npm test
 
   android:
     needs: version
