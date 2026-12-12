@@ -17,10 +17,12 @@ test('rename: 1-40 characters, spaces squeezed', () => {
   assert.equal(s.cleanAlias('x'.repeat(41)), null);
 });
 
-test('remove needs the exact word REMOVE', () => {
-  assert.ok(s.isRemoveConfirmed(' REMOVE '));
-  assert.ok(!s.isRemoveConfirmed('remove'));
-  assert.ok(!s.isRemoveConfirmed(''));
+test('remove is confirmed by typing the phone name', () => {
+  assert.ok(s.isRemoveConfirmed(' riya  phone ', 'Riya phone'));
+  assert.ok(s.isRemoveConfirmed('Riya phone', 'Riya phone'));
+  assert.ok(!s.isRemoveConfirmed('Riya', 'Riya phone'));
+  assert.ok(!s.isRemoveConfirmed('REMOVE', 'Riya phone'));
+  assert.ok(!s.isRemoveConfirmed('', ''));
 });
 
 test('battery alert once per drop below 15% while not charging', () => {

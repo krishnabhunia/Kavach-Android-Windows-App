@@ -19,7 +19,7 @@ Parent app for Windows. Part of the **first release** together with Kavach Kid
 | 4b | Updates: checks the public `kavach-releases` feed at start and every 6 h; top-right **Update to vx.y.z** button only when newer (installer → runs new installer; portable → new exe beside the old one, restarts into it) | `latest.json` |
 | 5 | Live call log (type, number, duration, time) | `devices/{childId}/calls` |
 | 6 | Locate now + map (latest fix with accuracy circle, last 20 fixes); shows why a phone could not answer | `devices/{childId}/commands`, `locations` |
-| 7 | ⚙ **Settings** panel (1.11.0): Accounts (several email accounts, switch, sign out), Children & devices (Pair a child phone, Rename, Remove with typed REMOVE), Notifications (Windows alerts), Start-up (start with Windows, close to tray), Firebase project, Updates (other versions: upgrade / downgrade), About Us | `devices`, `pairingCodes` |
+| 7 | ⚙ **Settings** panel (1.11.0): Accounts (several email accounts, switch, sign out), Children & devices (Pair a child phone, Rename, Remove confirmed by typing the phone's name), Notifications (Windows alerts), Start-up (start with Windows, close to tray), Firebase project, Updates (other versions: upgrade / downgrade), About Us | `devices`, `pairingCodes` |
 | 8 | Windows alerts for every signed-in account: new SMS, missed / rejected call, battery below 15%, phone silent for 24 h | listeners on `devices`, `sms`, `calls` |
 
 ## First run on a PC

@@ -74,9 +74,10 @@ const MERGE_PAGE = 50;
 const MERGE_RETRY_MS = 30_000;
 const UPDATE_CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 const DEFAULT_KEY = '[DEFAULT]';
-// Removing a device: each batch deletes up to 100 records (one device lookup, cached).
+// Removing a device: small batches keep every batch well inside Firestore's
+// 20 rule look-ups per batch, whatever the rules cache.
 const REMOVE_PAGE = 200;
-const REMOVE_BATCH = 100;
+const REMOVE_BATCH = 10;
 const REMOVE_COLLECTIONS = ['sms', 'calls', 'locations', 'commands'];
 
 const $ = (id) => document.getElementById(id);
@@ -395,7 +396,7 @@ function wireUi() {
   $('accountChip').addEventListener('click', (e) => { e.stopPropagation(); toggleAccountMenu(); });
   document.addEventListener('click', () => show('accountMenu', false));
   $('removeInput').addEventListener('input', () => {
-    $('removeConfirm').disabled = !isRemoveConfirmed($('removeInput').value);
+    $('removeConfirm').disabled = !isRemoveConfirmed($('removeInput').value, removeName);
   });
   $('removeCancel').addEventListener('click', closeRemoveSheet);
   $('removeConfirm').addEventListener('click', confirmRemove);
@@ -1103,13 +1104,16 @@ async function renameDevice(childId, text) {
 }
 
 let removeTarget = null;
+let removeName = '';
 
 function openRemoveSheet(childId) {
   const d = state.devices.find((x) => x.childId === childId);
   if (!d) return;
   removeTarget = childId;
+  removeName = displayName(d.data, childId);
   const model = d.data.name && d.data.alias ? ' (' + d.data.name + ')' : '';
-  $('removeTitle').textContent = 'Remove ' + displayName(d.data, childId) + model + '?';
+  $('removeTitle').textContent = 'Remove ' + removeName + model + '?';
+  $('removeLabel').textContent = 'Type the phone\'s name "' + removeName + '" to confirm';
   $('removeInput').value = '';
   $('removeStatus').textContent = '';
   $('removeConfirm').disabled = true;
@@ -1125,7 +1129,7 @@ function closeRemoveSheet() {
 
 async function confirmRemove() {
   const childId = removeTarget;
-  if (!childId || !isRemoveConfirmed($('removeInput').value)) return;
+  if (!childId || !isRemoveConfirmed($('removeInput').value, removeName)) return;
   $('removeConfirm').disabled = true;
   $('removeCancel').disabled = true;
   $('removeStatus').textContent = 'Removing…';
@@ -1133,29 +1137,47 @@ async function confirmRemove() {
     await removeDevice(childId);
     closeRemoveSheet();
   } catch (e) {
-    $('removeStatus').textContent = describe('Removing the phone', e) + ' Nothing more was deleted; try again.';
+    $('removeStatus').textContent = describe('Removing the phone', e) +
+      ' Part of its history may already be deleted; try again to finish.';
     $('removeConfirm').disabled = false;
     $('removeCancel').disabled = false;
   }
 }
 
-/** Deletes the phone's SMS, calls, locations and Locate requests, then its record. */
+/**
+ * Deletes the phone's SMS, calls, locations and Locate requests, then its record.
+ * Locate requests are best effort: Firestore rules published before 1.11.0
+ * refuse deleting them, and a leftover request under a removed phone can never
+ * be read by anyone, so it must not block the removal.
+ */
 async function removeDevice(childId) {
   const db = state.db;
   for (const coll of REMOVE_COLLECTIONS) {
-    for (;;) {
-      const page = await getDocsFromServer(query(collection(db, 'devices', childId, coll), limit(REMOVE_PAGE)));
-      if (page.empty) break;
-      const jobs = [];
-      for (let i = 0; i < page.docs.length; i += REMOVE_BATCH) {
-        const b = writeBatch(db);
-        page.docs.slice(i, i + REMOVE_BATCH).forEach((d) => b.delete(d.ref));
-        jobs.push(b.commit());
+    try {
+      await deleteAll(db, collection(db, 'devices', childId, coll));
+    } catch (e) {
+      if (coll === 'commands' && e && e.code === 'permission-denied') {
+        log('Locate requests not deleted (older Firestore rules); continuing', e);
+        continue;
       }
-      await Promise.all(jobs);
+      throw e;
     }
   }
   await deleteDoc(doc(db, 'devices', childId));
+}
+
+async function deleteAll(db, coll) {
+  for (;;) {
+    const page = await getDocsFromServer(query(coll, limit(REMOVE_PAGE)));
+    if (page.empty) return;
+    const jobs = [];
+    for (let i = 0; i < page.docs.length; i += REMOVE_BATCH) {
+      const b = writeBatch(db);
+      page.docs.slice(i, i + REMOVE_BATCH).forEach((d) => b.delete(d.ref));
+      jobs.push(b.commit());
+    }
+    await Promise.all(jobs);
+  }
 }
 
 /** What the Settings panel needs from this page. */

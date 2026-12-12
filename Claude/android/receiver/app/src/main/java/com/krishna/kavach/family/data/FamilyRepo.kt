@@ -165,21 +165,34 @@ class FamilyRepo(val accountKey: String) {
             val error = try {
                 val device = db.collection("devices").document(childId)
                 for (coll in REMOVE_COLLECTIONS) {
-                    while (true) {
-                        val page = await(device.collection(coll).limit(REMOVE_PAGE).get(Source.SERVER)).documents
-                        if (page.isEmpty()) break
-                        val commits = page.chunked(REMOVE_BATCH).map { chunk ->
-                            db.batch().also { b -> chunk.forEach { b.delete(it.reference) } }.commit()
-                        }
-                        await(Tasks.whenAll(commits))
+                    try {
+                        deleteAll(device.collection(coll))
+                    } catch (e: Exception) {
+                        // Locate requests are best effort: rules published before 1.11.0 refuse
+                        // deleting them, and a leftover under a removed phone is unreadable anyway.
+                        val denied = ((e.cause ?: e) as? FirebaseFirestoreException)?.code ==
+                            FirebaseFirestoreException.Code.PERMISSION_DENIED
+                        if (coll == "commands" && denied) Log.w(TAG, "Locate requests not deleted (older rules)", e)
+                        else throw e
                     }
                 }
                 await(device.delete())
                 null
             } catch (e: Exception) {
-                describe("Removing the phone", (e.cause as? Exception) ?: e) + " Nothing more was deleted; try again."
+                describe("Removing the phone", (e.cause as? Exception) ?: e) + " Part of its history may already be deleted; try again to finish."
             }
             main.post { onDone(error) }
+        }
+    }
+
+    private fun deleteAll(coll: com.google.firebase.firestore.CollectionReference) {
+        while (true) {
+            val page = await(coll.limit(REMOVE_PAGE).get(Source.SERVER)).documents
+            if (page.isEmpty()) return
+            val commits = page.chunked(REMOVE_BATCH).map { chunk ->
+                db.batch().also { b -> chunk.forEach { b.delete(it.reference) } }.commit()
+            }
+            await(Tasks.whenAll(commits))
         }
     }
 
@@ -389,9 +402,9 @@ class FamilyRepo(val accountKey: String) {
         const val SMS_LIMIT = 500L
         const val CALL_LIMIT = 200L
         const val LOCATION_LIMIT = 20L
-        // Removing a phone: each batch deletes up to 100 records (one cached device lookup each).
+        // Removing a phone: small batches stay well inside Firestore's 20 rule look-ups per batch.
         private const val REMOVE_PAGE = 200L
-        private const val REMOVE_BATCH = 100
+        private const val REMOVE_BATCH = 10
         private val REMOVE_COLLECTIONS = listOf("sms", "calls", "locations", "commands")
         private const val MERGE_PAGE = 50L
         private const val MERGE_BATCH = 6

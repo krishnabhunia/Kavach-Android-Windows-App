@@ -24,10 +24,12 @@ class SettingsLogicTest {
         assertNull(DeviceNames.cleanAlias("x".repeat(41)))
     }
 
-    @Test fun removeNeedsExactWord() {
-        assertTrue(DeviceNames.isRemoveConfirmed(" REMOVE "))
-        assertFalse(DeviceNames.isRemoveConfirmed("remove"))
-        assertFalse(DeviceNames.isRemoveConfirmed(null))
+    @Test fun removeNeedsThePhoneName() {
+        assertTrue(DeviceNames.isRemoveConfirmed(" riya  phone ", "Riya phone"))
+        assertTrue(DeviceNames.isRemoveConfirmed("Riya phone", "Riya phone"))
+        assertFalse(DeviceNames.isRemoveConfirmed("Riya", "Riya phone"))
+        assertFalse(DeviceNames.isRemoveConfirmed("REMOVE", "Riya phone"))
+        assertFalse(DeviceNames.isRemoveConfirmed(null, ""))
     }
 
     @Test fun batteryAlertOncePerDrop() {

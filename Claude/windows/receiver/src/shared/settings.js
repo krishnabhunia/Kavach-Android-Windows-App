@@ -11,7 +11,6 @@ const FACEBOOK_URL = 'https://www.facebook.com/kdbhunia/';
 const REPORT_TYPES = ['Suggestion', 'Feedback', 'Bug', 'Error'];
 const BATTERY_LOW = 15;
 const SILENT_AFTER_MS = 24 * 60 * 60 * 1000;
-const REMOVE_WORD = 'REMOVE';
 
 /** The name the parent sees: their own rename (alias) first, then the phone model. */
 function displayName(data, id) {
@@ -27,8 +26,10 @@ function cleanAlias(text) {
   return t.length >= 1 && t.length <= 40 ? t : null;
 }
 
-function isRemoveConfirmed(text) {
-  return String(text || '').trim() === REMOVE_WORD;
+/** Remove is confirmed by typing the phone's name as shown (any letter case, extra spaces ignored). */
+function isRemoveConfirmed(text, name) {
+  const norm = (v) => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  return norm(name) !== '' && norm(text) === norm(name);
 }
 
 /** Notify when the battery drops below 15% while not charging (once per drop). */
@@ -104,7 +105,7 @@ function isAllowedExternal(url) {
 }
 
 module.exports = {
-  DEVELOPER_EMAIL, LINKEDIN_URL, FACEBOOK_URL, REPORT_TYPES, BATTERY_LOW, SILENT_AFTER_MS, REMOVE_WORD,
+  DEVELOPER_EMAIL, LINKEDIN_URL, FACEBOOK_URL, REPORT_TYPES, BATTERY_LOW, SILENT_AFTER_MS,
   displayName, cleanAlias, isRemoveConfirmed, batteryAlert, isSilent, isMissedCall,
   upsertAccount, removeAccount, parseAccounts, formatReleaseDate, mailtoUrl, isAllowedExternal
 };

@@ -79,10 +79,12 @@ the next run copies it to the right record. Safe to interrupt and re-run.
 
 ## Removing a phone
 
-Settings › Children & devices › Remove (the parent types REMOVE). The parent
+Settings › Children & devices › Remove (the parent types the phone's name to confirm). The parent
 app deletes the phone's `sms`, `calls`, `locations` and `commands` (batches of
-100 deletes; each needs one cached device lookup in the rules) and then the
-device record. Kavach Kid notices (its own record now reads as denied), stops
+10 deletes, well inside Firestore's 20 rule look-ups per batch) and then the
+device record. Deleting `commands` needs the 1.11.0 rules; with older published
+rules that step is skipped (a leftover request under a removed phone is
+unreadable) so Remove still completes. Kavach Kid notices (its own record now reads as denied), stops
 uploading SMS and calls, registers itself again without an owner and shows
 "Not paired". A new pairing starts like a fresh install (only the last 24 h of
 sent SMS), never the gap.
