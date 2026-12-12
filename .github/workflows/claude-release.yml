@@ -234,7 +234,12 @@ jobs:
           KIND=$(node -e "
             const c = require('./firebase-config.json');
             for (const k of ['apiKey','authDomain','projectId','appId']) if (!c[k]) { console.error('missing '+k); process.exit(2); }
-            process.stdout.write(/placeholder|dummy|REPLACE/i.test(c.apiKey) ? 'placeholder' : 'real');
+            // A real Firebase web API key is 'AIza' + 35 url-safe chars (39 total).
+            // Reject the placeholder word AND any malformed/truncated key, so a wrong
+            // key can never be baked into a release (there is no in-app fix later).
+            const key = String(c.apiKey);
+            const real = /^AIza[0-9A-Za-z_-]{35}$/.test(key) && !/placeholder|dummy|REPLACE/i.test(key);
+            process.stdout.write(real ? 'real' : 'placeholder');
           ") || { echo "::error::firebase-config.json is missing required keys"; exit 1; }
           echo "kind=$KIND" >> "$GITHUB_OUTPUT"
           if [ "$KIND" = "real" ]; then
