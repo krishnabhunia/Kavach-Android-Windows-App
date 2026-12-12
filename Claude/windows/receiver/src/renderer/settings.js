@@ -42,7 +42,6 @@ export function setupSettings(pageApi) {
 
 export function openSettings(group) {
   $('settingsPanel').hidden = false;
-  $('firebaseProject').textContent = api && api.projectId() ? 'Connected to project: ' + api.projectId() : '';
   renderAccountsUi();
   renderChildrenUi();
   if (group) setOpen(group);

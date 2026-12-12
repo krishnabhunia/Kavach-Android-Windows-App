@@ -24,18 +24,6 @@
 
   <div id="errorText" class="error" hidden></div>
 
-  <!-- First run: Firebase web config -->
-  <section id="setupView" class="card narrow" hidden>
-    <h1>Connect to your Firebase project</h1>
-    <p class="muted">
-      Firebase console → Project settings → Your apps → <b>Web app</b> (add one if there is none)
-      → copy the <code>firebaseConfig</code> object and paste it here. This is done once per PC.
-    </p>
-    <textarea id="configInput" rows="10" spellcheck="false"
-              placeholder="const firebaseConfig = { apiKey: &quot;…&quot;, authDomain: &quot;…&quot;, projectId: &quot;…&quot;, appId: &quot;…&quot; };"></textarea>
-    <button id="saveConfigButton" class="primary">Save and continue</button>
-  </section>
-
   <!-- Sign in / add another account -->
   <section id="authView" class="card narrow" hidden>
     <h1 id="authTitle">Sign in</h1>
@@ -145,14 +133,6 @@
           <label class="check"><input type="checkbox" id="sStartWithWindows" /> Start with Windows</label>
           <label class="check"><input type="checkbox" id="sCloseToTray" /> Close to the tray instead of quitting</label>
           <p class="muted small">Quit from the tray icon's menu.</p>
-        </div>
-      </section>
-      <section class="acc" data-key="firebase">
-        <button class="acc-head"><span>Firebase project</span><span class="arrow"></span></button>
-        <div class="acc-body">
-          <p class="muted small" id="firebaseProject"></p>
-          <button id="resetConfigButton">Use a different Firebase project</button>
-          <p class="muted small">Signs every account out on this PC and asks for a new web config.</p>
         </div>
       </section>
       <section class="acc" data-key="updates">

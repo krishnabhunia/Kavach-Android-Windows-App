@@ -31,7 +31,9 @@ enum class SyncMode(val key: String) {
         private const val PREFS = "kavach_settings"
         private const val KEY_MODE = "sent_sms_mode"
         private const val WORK_NAME = "kavach-sent-sms"
-        val DEFAULT = REALTIME
+        // Discreet by default: no permanent notification. The parent can switch to
+        // REALTIME (instant, but Android shows a notification) in Settings.
+        val DEFAULT = PERIODIC
 
         fun fromKey(key: String?): SyncMode = entries.firstOrNull { it.key == key } ?: DEFAULT
 

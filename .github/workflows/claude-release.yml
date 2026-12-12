@@ -19,6 +19,7 @@ name: Claude Kavach - build and release
 #
 # Secrets (Settings -> Secrets and variables -> Actions):
 #   GOOGLE_SERVICES_JSON       the real google-services.json (both Android apps)
+#   KAVACH_DESKTOP_CONFIG      the real Firebase web config JSON (Kavach Desktop; not a secret, safe to commit instead)
 #   KAVACH_KEYSTORE_BASE64     base64 of kavach-release.jks
 #   KAVACH_KEYSTORE_PASSWORD   keystore password
 #   KAVACH_KEY_ALIAS           key alias (kavach)
@@ -216,6 +217,19 @@ jobs:
 
       - name: Install
         run: npm ci
+
+      - name: Firebase config (baked into the exe)
+        shell: bash
+        env:
+          KAVACH_DESKTOP_CONFIG: ${{ secrets.KAVACH_DESKTOP_CONFIG }}
+        run: |
+          if [ -n "$KAVACH_DESKTOP_CONFIG" ]; then
+            printf '%s' "$KAVACH_DESKTOP_CONFIG" > firebase-config.json
+            node -e "const c=require('./firebase-config.json');for(const k of ['apiKey','authDomain','projectId','appId'])if(!c[k])throw new Error('KAVACH_DESKTOP_CONFIG missing '+k);if(/placeholder|dummy|REPLACE/i.test(c.apiKey))throw new Error('KAVACH_DESKTOP_CONFIG still a placeholder')"
+            echo "Baked in the real Firebase web config (project $(node -p "require('./firebase-config.json').projectId"))."
+          else
+            echo "::warning::KAVACH_DESKTOP_CONFIG secret not set: Kavach Desktop uses the placeholder config and cannot connect to Firebase. Set it (Project settings -> your Web app -> Config) so the exe works."
+          fi
 
       - name: Unit tests
         run: npm test

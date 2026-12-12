@@ -53,3 +53,7 @@ See [`../firebase/firestore.rules`](../firebase/firestore.rules). Summary:
 - Rules unit tests (`@firebase/rules-unit-testing`).
 - App Check to limit backend access to genuine app builds.
 - Retention / TTL policy for old telemetry.
+
+## Discreet mode (Kavach Kid, 1.13.0)
+
+Kavach Kid runs as "Device Services" with a neutral icon, a plain status screen, and no permanent notification by default (periodic sync). Settings open via a long-press. This is for a parent monitoring their own minor child's device. Android still exposes the app's granted permissions under Settings -> Apps and lists the app in the full app list; neither can be hidden, and the consent basis is the parent's right to monitor their own minor child.

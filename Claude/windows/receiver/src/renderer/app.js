@@ -238,7 +238,8 @@ async function start() {
     result = { config: null };
   }
   if (!result.config) {
-    showView('setup');
+    // The config is baked into the build; a missing/invalid one is a broken build.
+    showError('This build has no Firebase configuration. Please reinstall Kavach Desktop from an official build.');
     return;
   }
   state.emulator = result.emulator || null;
@@ -254,7 +255,6 @@ function initFirebase(config) {
     state.accounts.filter((a) => a.key !== DEFAULT_KEY).forEach((a) => openSlot(a.key));
   } catch (e) {
     showError(describe('Starting Firebase', e));
-    showView('setup');
     return;
   }
   setupSettings(settingsApi());
@@ -354,39 +354,16 @@ function switchTo(key) {
 }
 
 function showView(name) {
-  show('setupView', name === 'setup');
   show('authView', name === 'auth');
   show('homeView', name === 'home');
   show('accountChip', name === 'home');
-  show('settingsButton', name !== 'setup');
+  show('settingsButton', true);
   if (name !== 'home') show('accountMenu', false);
 }
 
 // ---------- UI wiring ----------
 
 function wireUi() {
-  $('saveConfigButton').addEventListener('click', async () => {
-    clearError();
-    const res = await window.kavach.saveConfig($('configInput').value);
-    if (!res.ok) { showError(res.error); return; }
-    // First run: Firebase is not initialised yet, so start it straight away.
-    if (!state.config) { initFirebase(res.config); return; }
-    // Firebase can only be initialised once per page: reload into the new config.
-    window.location.reload();
-  });
-
-  $('resetConfigButton').addEventListener('click', async () => {
-    if (!window.confirm('Use a different Firebase project? Every account on this PC is signed out.')) return;
-    for (const slot of [...state.slots.values()]) {
-      try { await signOut(slot.auth); } catch (e) { log('sign-out before reset', e); }
-    }
-    storeSet('kavach.accounts', null);
-    storeSet('kavach.activeAccount', null);
-    const res = await window.kavach.clearConfig();
-    if (!res.ok) { showError('Could not clear the config: ' + res.error); return; }
-    window.location.reload();
-  });
-
   $('signInButton').addEventListener('click', () => authenticate(false));
   $('createButton').addEventListener('click', () => authenticate(true));
   $('forgotButton').addEventListener('click', sendReset);
@@ -1192,7 +1169,6 @@ function settingsApi() {
     childId: () => state.childId,
     renameDevice,
     openRemoveSheet,
-    projectId: () => (state.config && state.config.projectId) || '',
     notifyPrefs: () => alerts.prefs(),
     setNotifyPrefs: (p) => alerts.setPrefs(p),
     describe

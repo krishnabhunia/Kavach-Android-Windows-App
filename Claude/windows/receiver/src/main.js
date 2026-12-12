@@ -14,7 +14,6 @@ const { isAllowedExternal, formatReleaseDate } = require('./shared/settings.js')
 const CONFIG_FILE = 'firebase-config.json';
 // Written by 'Use a different Firebase project': skip config files outside the
 // app's data folder until a new config is saved, so the reset really resets.
-const RESET_MARKER = 'config-reset';
 const REPO_URL = 'https://github.com/krishnabhunia/kavach-android-windows-app';
 const SETTINGS_FILE = 'desktop-settings.json';
 // Kavach shield, 32x32 PNG (tray icon).
@@ -28,58 +27,26 @@ function log(...args) {
   console.error('[KavachDesktop]', ...args);
 }
 
-/** Where a config file may live, in the order they are tried. */
-function configCandidates() {
-  const list = [path.join(app.getPath('userData'), CONFIG_FILE)];
-  if (fs.existsSync(path.join(app.getPath('userData'), RESET_MARKER))) return list;
-  // electron-builder's portable exe sets this to the folder holding the .exe.
-  if (process.env.PORTABLE_EXECUTABLE_DIR) {
-    list.push(path.join(process.env.PORTABLE_EXECUTABLE_DIR, CONFIG_FILE));
-  }
-  if (!app.isPackaged) list.push(path.join(__dirname, '..', CONFIG_FILE));
-  return list;
-}
-
+/**
+ * The Firebase config is baked into the build (firebase-config.json next to the
+ * app). There is no per-PC config and no way to change the project — Kavach
+ * Desktop always uses the one project it was built for. CI writes the real file
+ * from the KAVACH_DESKTOP_CONFIG secret; a dev build reads the repo's copy.
+ */
 function readConfig() {
-  for (const file of configCandidates()) {
-    try {
-      if (!fs.existsSync(file)) continue;
-      const parsed = parseFirebaseConfig(fs.readFileSync(file, 'utf8'));
-      if (parsed.ok) return { config: parsed.config, source: file };
-      log('Ignoring invalid config at', file, parsed.error);
-    } catch (e) {
-      log('Could not read config at', file, e);
+  const file = path.join(app.getAppPath(), CONFIG_FILE);
+  try {
+    if (!fs.existsSync(file)) {
+      log('Bundled Firebase config missing at', file);
+      return { config: null, source: null };
     }
+    const parsed = parseFirebaseConfig(fs.readFileSync(file, 'utf8'));
+    if (parsed.ok) return { config: parsed.config, source: file };
+    log('Bundled Firebase config is invalid', parsed.error);
+  } catch (e) {
+    log('Could not read bundled config', e);
   }
   return { config: null, source: null };
-}
-
-function saveConfig(text) {
-  const parsed = parseFirebaseConfig(text);
-  if (!parsed.ok) return parsed;
-  try {
-    const file = path.join(app.getPath('userData'), CONFIG_FILE);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(parsed.config, null, 2), 'utf8');
-    fs.rmSync(path.join(app.getPath('userData'), RESET_MARKER), { force: true });
-    return { ok: true, config: parsed.config };
-  } catch (e) {
-    log('Saving config failed', e);
-    return { ok: false, error: 'Could not save the config: ' + e.message };
-  }
-}
-
-function clearConfig() {
-  try {
-    const dir = app.getPath('userData');
-    fs.mkdirSync(dir, { recursive: true });
-    fs.rmSync(path.join(dir, CONFIG_FILE), { force: true });
-    fs.writeFileSync(path.join(dir, RESET_MARKER), new Date().toISOString(), 'utf8');
-    return { ok: true };
-  } catch (e) {
-    log('Clearing config failed', e);
-    return { ok: false, error: e.message };
-  }
 }
 
 // ---------- Desktop settings (Settings → Start-up) ----------
@@ -228,8 +195,6 @@ if (!app.requestSingleInstanceLock()) {
       ...readConfig(),
       emulator: !app.isPackaged && process.env.KAVACH_EMULATOR ? String(process.env.KAVACH_EMULATOR) : null
     }));
-    ipcMain.handle('config:save', (_e, text) => saveConfig(text));
-    ipcMain.handle('config:clear', () => clearConfig());
     ipcMain.handle('app:version', () => app.getVersion());
     ipcMain.handle('update:check', () => updater.check());
     ipcMain.handle('update:apply', (e) =>

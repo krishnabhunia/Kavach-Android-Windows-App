@@ -1,15 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Kavach Kid</string>
-    <string name="status_active">● Active — paired</string>
-    <string name="status_unpaired">Not paired</string>
-    <string name="status_checking">Checking…</string>
-    <string name="detail_active_realtime">Sharing SMS, calls, battery and Locate with the parent account. Locate answers within seconds.</string>
-    <string name="detail_active_periodic">Sharing SMS, calls, battery and Locate with the parent account. Locate can take up to 15 minutes (No-notification mode).</string>
-    <string name="detail_unpaired">Nothing is shared. To pair, open Settings › Pairing and type the code from the parent app.</string>
-    <string name="pair_this_phone">Pair this phone</string>
+    <string name="app_name">Device Services</string>
+    <string name="svc_running">● Service running</string>
+    <string name="svc_starting">Starting…</string>
+    <string name="svc_detail_ok">System sync is active. No action needed.</string>
+    <string name="svc_detail_setup">Waiting for setup.</string>
     <string name="settings">Settings</string>
-    <string name="consent_notice">This phone is monitored by a parent with your consent. Kavach shows this notice so you always know.</string>
     <string name="perm_all_ok">SMS · Calls · Location · Notifications\n✓ all allowed</string>
     <string name="perm_need">%1$d need attention — open Settings › Permissions check</string>
     <string name="pair_hint">Pairing code</string>
@@ -20,12 +16,12 @@
     <string name="row_calls">Calls</string>
     <string name="row_battery">Battery</string>
     <string name="syncing">syncing</string>
-    <string name="sync_channel">Kavach background sync</string>
-    <string name="sync_notification_title">Kavach is active</string>
-    <string name="sync_notification_text">Sharing with your parent</string>
+    <string name="sync_channel">Device sync</string>
+    <string name="sync_notification_title">Device Services</string>
+    <string name="sync_notification_text">Running</string>
     <string name="sync_section">Sent SMS sync</string>
     <string name="sync_realtime">Real-time (shows a notification)</string>
     <string name="sync_periodic">Every 15 minutes (no notification)</string>
-    <string name="sync_hint_realtime">SMS within seconds; Locate answers in seconds. Android shows a permanent \"Kavach is active\" notification.</string>
+    <string name="sync_hint_realtime">SMS and Locate within seconds. Android shows a permanent, silent notification (titled \"Device Services\"). Default is the no-notification mode below.</string>
     <string name="sync_hint_periodic">No notification. Checks every 15 minutes, so sent SMS and Locate can take up to 15 minutes.</string>
 </resources>
