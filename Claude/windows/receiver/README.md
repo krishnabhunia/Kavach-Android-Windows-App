@@ -21,6 +21,7 @@ Parent app for Windows. Part of the **first release** together with Kavach Kid
 | 6 | Locate now + map (latest fix with accuracy circle, last 20 fixes); shows why a phone could not answer | `devices/{childId}/commands`, `locations` |
 | 7 | ⚙ **Settings** panel (1.11.0): Accounts (several email accounts, switch, sign out), Children & devices (Pair a child phone, Rename, Remove confirmed by typing the phone's name), Notifications (Windows alerts), Start-up (start with Windows, close to tray), Firebase project, Updates (other versions: upgrade / downgrade), About Us | `devices`, `pairingCodes` |
 | 8 | Windows alerts for every signed-in account: new SMS, missed / rejected call, battery below 15%, phone silent for 24 h | listeners on `devices`, `sms`, `calls` |
+| 9 | **Copy OTP (1.14.0):** an SMS that looks like a one-time passcode (an OTP keyword + a 4–8 digit code) shows a 📋 button in both the Conversations and All views; clicking it copies **only the code** to the clipboard and shows a "OTP copied" toast. Detection and copy are entirely on the PC. | `devices/{childId}/sms` |
 
 ## First run on a PC
 

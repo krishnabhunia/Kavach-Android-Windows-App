@@ -171,3 +171,46 @@ button.danger { background: var(--error); border-color: var(--error); color: #ff
 .sheet h2 { margin: 0; font-size: 17px; color: var(--error); }
 .sheet-actions { display: flex; gap: 10px; }
 .sheet-actions button { flex: 1; height: 40px; }
+
+/* --- OTP copy (SMS) --- */
+.otp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #FFF3CD;
+  border: 1px solid #D6B100;
+  border-radius: 6px;
+  padding: 0 4px 0 6px;
+  margin: 0 2px;
+  vertical-align: baseline;
+}
+.otp-code { font-weight: 700; letter-spacing: 1px; }
+.otp-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--blue);
+  border-radius: 5px;
+  background: #fff;
+  color: var(--blue);
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 1;
+}
+.otp-copy:hover { background: var(--blue); color: #fff; }
+.otp-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  background: var(--blue);
+  color: #fff;
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+  z-index: 1000;
+}

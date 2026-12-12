@@ -38,6 +38,7 @@ import {
   documentId
 } from 'firebase/firestore';
 import { MERGE_COLLECTIONS, planMerges, sameRecord } from '../shared/merge.js';
+import { detectOtp } from '../shared/otp.js';
 import {
   generatePairingCode,
   smsDirection,
@@ -125,6 +126,51 @@ function el(tag, className, text) {
 
 function show(id, visible) {
   $(id).hidden = !visible;
+}
+
+// Fill `container` with an SMS body. If the text looks like a one-time passcode,
+// the code is wrapped in a chip with a copy button that copies only the digits;
+// otherwise the body is written as plain text. Text is only ever set via text
+// nodes / textContent, never as HTML.
+function renderMessageBody(container, body) {
+  const text = body || '';
+  const hit = detectOtp(text);
+  if (!hit) {
+    container.append(document.createTextNode(text));
+    return;
+  }
+  const before = text.slice(0, hit.start);
+  const after = text.slice(hit.end);
+  if (before) container.append(document.createTextNode(before));
+  const chip = el('span', 'otp-chip');
+  chip.append(el('span', 'otp-code', hit.match));
+  const btn = el('button', 'otp-copy', '📋');
+  btn.type = 'button';
+  btn.title = 'Copy OTP';
+  btn.setAttribute('aria-label', 'Copy OTP ' + hit.code);
+  btn.addEventListener('click', (e) => { e.stopPropagation(); copyOtp(hit.code); });
+  chip.append(btn);
+  container.append(chip);
+  if (after) container.append(document.createTextNode(after));
+}
+
+let otpToastTimer = null;
+function showToast(message) {
+  const t = $('otpToast');
+  if (!t) return;
+  t.textContent = message;
+  t.hidden = false;
+  if (otpToastTimer) clearTimeout(otpToastTimer);
+  otpToastTimer = setTimeout(() => { t.hidden = true; }, 2500);
+}
+
+async function copyOtp(code) {
+  try {
+    await window.kavach.copyText(code);
+    showToast('✓ OTP ' + code + ' copied');
+  } catch {
+    showToast('Could not copy OTP');
+  }
 }
 
 function showError(msg) {
@@ -890,7 +936,9 @@ function renderFlatSms() {
       el('span', 'addr', counterpart(m.address)),
       el('span', 'time', formatTime(m.ts))
     );
-    li.append(head, el('div', 'body', m.body));
+    const bodyDiv = el('div', 'body');
+    renderMessageBody(bodyDiv, m.body);
+    li.append(head, bodyDiv);
     return li;
   });
   $('smsList').replaceChildren(...items);
@@ -939,7 +987,8 @@ function renderConversation(thread) {
   for (const m of thread.messages) {
     const day = dayLabel(m.ts);
     if (day !== lastDay) { nodes.push(el('div', 'day-sep', day)); lastDay = day; }
-    const b = el('div', 'bubble ' + (m.type === 'out' ? 'out' : 'in'), m.body);
+    const b = el('div', 'bubble ' + (m.type === 'out' ? 'out' : 'in'));
+    renderMessageBody(b, m.body);
     b.append(el('span', 'b-time', (m.type === 'out' ? 'Sent · ' : 'Received · ') + formatTime(m.ts)));
     nodes.push(b);
   }
