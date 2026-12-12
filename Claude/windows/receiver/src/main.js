@@ -3,7 +3,7 @@
 // Kavach Desktop — Electron main process.
 // Owns the window, the Firebase web-config file and the tile-request headers.
 
-const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, session, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, session, shell, clipboard } = require('electron');
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
@@ -196,6 +196,8 @@ if (!app.requestSingleInstanceLock()) {
       emulator: !app.isPackaged && process.env.KAVACH_EMULATOR ? String(process.env.KAVACH_EMULATOR) : null
     }));
     ipcMain.handle('app:version', () => app.getVersion());
+    // Copy a short string (an OTP) to the clipboard, from the renderer's copy button.
+    ipcMain.handle('clip:write', (_e, text) => { clipboard.writeText(String(text)); return true; });
     ipcMain.handle('update:check', () => updater.check());
     ipcMain.handle('update:apply', (e) =>
       updater.apply((text) => { if (!e.sender.isDestroyed()) e.sender.send('update:status', String(text)); }));
