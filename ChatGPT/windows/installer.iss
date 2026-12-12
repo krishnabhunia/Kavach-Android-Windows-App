@@ -21,6 +21,7 @@ UninstallDisplayIcon={app}\Kavach.exe
 Source: "..\dist\Kavach.exe"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 Name: "{group}\Kavach Receiver"; Filename: "{app}\Kavach.exe"
+Name: "{group}\Kavach Relay Host"; Filename: "{app}\Kavach.exe"; Parameters: "--host-relay"
 Name: "{autodesktop}\Kavach Receiver"; Filename: "{app}\Kavach.exe"; Tasks: desktopicon
 [Tasks]
 Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
