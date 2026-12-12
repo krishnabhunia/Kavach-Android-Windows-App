@@ -224,28 +224,39 @@ jobs:
         env:
           KAVACH_DESKTOP_CONFIG: ${{ secrets.KAVACH_DESKTOP_CONFIG }}
         run: |
-          # The secret, if set, overwrites the committed file. A real config may
-          # instead be committed over the placeholder; either way the kind is read
-          # back from the final firebase-config.json so the release gate can block
-          # a placeholder build (there is no in-app config entry to fix it later).
+          # The secret, if set AND valid JSON, overwrites the committed file. A real
+          # config may instead be committed over the placeholder. The kind is read
+          # back from the final firebase-config.json so the release gate can block a
+          # placeholder build (there is no in-app config entry to fix it later).
+          #
+          # A missing or malformed secret must NOT crash this build/test job: it is
+          # classified as a placeholder and the committed placeholder is kept, so the
+          # release gate still blocks it on main while PRs continue to build and test.
           if [ -n "$KAVACH_DESKTOP_CONFIG" ]; then
-            printf '%s' "$KAVACH_DESKTOP_CONFIG" > firebase-config.json
+            printf '%s' "$KAVACH_DESKTOP_CONFIG" > firebase-config.secret.json
+            if node -e "JSON.parse(require('fs').readFileSync('firebase-config.secret.json','utf8'))" 2>/dev/null; then
+              mv firebase-config.secret.json firebase-config.json
+            else
+              echo "::warning::KAVACH_DESKTOP_CONFIG is not valid JSON; keeping the placeholder. Re-save the secret as strict JSON with every key in double quotes."
+              rm -f firebase-config.secret.json
+            fi
           fi
           KIND=$(node -e "
             const c = require('./firebase-config.json');
-            for (const k of ['apiKey','authDomain','projectId','appId']) if (!c[k]) { console.error('missing '+k); process.exit(2); }
+            for (const k of ['apiKey','authDomain','projectId','appId']) if (!c[k]) { process.stderr.write('missing '+k); process.exit(0); }
             // A real Firebase web API key is 'AIza' + 35 url-safe chars (39 total).
             // Reject the placeholder word AND any malformed/truncated key, so a wrong
             // key can never be baked into a release (there is no in-app fix later).
             const key = String(c.apiKey);
             const real = /^AIza[0-9A-Za-z_-]{35}$/.test(key) && !/placeholder|dummy|REPLACE/i.test(key);
             process.stdout.write(real ? 'real' : 'placeholder');
-          ") || { echo "::error::firebase-config.json is missing required keys"; exit 1; }
+          ")
+          KIND="${KIND:-placeholder}"
           echo "kind=$KIND" >> "$GITHUB_OUTPUT"
           if [ "$KIND" = "real" ]; then
             echo "Baked in the real Firebase web config (project $(node -p "require('./firebase-config.json').projectId"))."
           else
-            echo "::warning::KAVACH_DESKTOP_CONFIG secret not set (and the committed config is a placeholder): Kavach Desktop cannot connect to Firebase and is not releasable. Set the secret, or commit the real web config over firebase-config.json."
+            echo "::warning::Kavach Desktop has only the placeholder Firebase config (secret missing, invalid, or malformed): it cannot connect to Firebase and is not releasable. Set KAVACH_DESKTOP_CONFIG to the real web config as strict JSON, or commit the real web config over firebase-config.json."
           fi
 
       - name: Unit tests
