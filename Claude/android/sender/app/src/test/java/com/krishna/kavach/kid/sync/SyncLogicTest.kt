@@ -44,6 +44,6 @@ class SyncLogicTest {
         // Unknown / missing falls back to the default (real-time).
         assertEquals(SyncMode.DEFAULT, SyncMode.fromKey(null))
         assertEquals(SyncMode.DEFAULT, SyncMode.fromKey("nonsense"))
-        assertEquals(SyncMode.REALTIME, SyncMode.DEFAULT)
+        assertEquals(SyncMode.PERIODIC, SyncMode.DEFAULT)   // discreet: no permanent notification
     }
 }
