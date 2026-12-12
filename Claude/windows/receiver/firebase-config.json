@@ -1,8 +1,9 @@
 {
-  "apiKey": "REPLACE_WITH_REAL_WEB_API_KEY",
+  "apiKey": "AIzaSyDE_QhTJlX_YRqbEmq9HBkjxi1IaRwqgvQ",
   "authDomain": "kavach-9de0c.firebaseapp.com",
   "projectId": "kavach-9de0c",
-  "storageBucket": "kavach-9de0c.appspot.com",
-  "messagingSenderId": "000000000000",
-  "appId": "1:000000000000:web:0000000000000000000000"
+  "storageBucket": "kavach-9de0c.firebasestorage.app",
+  "messagingSenderId": "990743417184",
+  "appId": "1:990743417184:web:0aa23af3af124e1ac70e05",
+  "measurementId": "G-M9YY5Y5F7Z"
 }
