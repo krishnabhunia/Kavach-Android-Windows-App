@@ -70,33 +70,6 @@ class FirebaseRepo {
         ).addOnFailureListener { e -> Log.e(TAG, "FCM token update failed", e) }
     }
 
-    fun writeLocation(
-        uid: String,
-        lat: Double,
-        lng: Double,
-        accuracy: Float,
-        onComplete: (Boolean) -> Unit = {}
-    ) {
-        val point = mapOf(
-            "lat" to lat,
-            "lng" to lng,
-            "accuracy" to accuracy,
-            "ts" to FieldValue.serverTimestamp()
-        )
-        deviceRef(uid).collection("locations").add(point)
-            .addOnSuccessListener { onComplete(true) }
-            .addOnFailureListener { e ->
-                Log.e(TAG, "Location write failed", e)
-                onComplete(false)
-            }
-    }
-
-    fun markCommandDone(uid: String, commandId: String) {
-        deviceRef(uid).collection("commands").document(commandId)
-            .set(mapOf("status" to "done"), SetOptions.merge())
-            .addOnFailureListener { e -> Log.e(TAG, "Mark command done failed", e) }
-    }
-
     /**
      * Append one SMS record. type is "in" (received) or "out" (sent).
      * onDone fires once the write resolves, so a BroadcastReceiver can keep its
@@ -156,7 +129,9 @@ class FirebaseRepo {
                     "level" to level,
                     "charging" to charging,
                     "ts" to FieldValue.serverTimestamp()
-                )
+                ),
+                // Every battery report doubles as a heartbeat for the parents' "silent for 24 h" alert.
+                "lastSeen" to FieldValue.serverTimestamp()
             ),
             SetOptions.merge()
         ).addOnSuccessListener { onDone(true) }

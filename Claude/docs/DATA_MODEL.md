@@ -7,11 +7,11 @@ device record keyed by `childId`.
 
 | Path | Fields | Written by | Read by |
 |------|--------|-----------|---------|
-| `devices/{childId}` | `name`, `ownerUid`, `deviceUid`, `hwId` (Android ID), `pairedAt`, `fcmToken`, `lastSeen`, `battery` | Child + Parent | Parent |
+| `devices/{childId}` | `name` (phone model, set by Kavach Kid), `alias` (the parent's rename; Kavach Kid never writes it), `ownerUid`, `deviceUid`, `hwId` (Android ID), `pairedAt`, `fcmToken`, `lastSeen`, `battery` | Child + Parent | Parent |
 | `devices/{childId}/sms/{id}` | `address`, `body`, `type` (in/out), `ts` | Child | Parent |
 | `devices/{childId}/calls/{id}` | `number`, `type` (in/out/missed), `duration`, `ts` | Child | Parent |
-| `devices/{childId}/locations/{id}` | `lat`, `lng`, `accuracy`, `ts` | Child | Parent |
-| `devices/{childId}/commands/{id}` | `type` ("locate"), `status`, `requestedAt` | Parent (create) / Child (update) | Both |
+| `devices/{childId}/locations/{id}` | `lat`, `lng`, `accuracy`, `ts`, `cmdId` (the request it answers), `fixAgeSec` (only when an older last-known fix was used) | Child | Parent |
+| `devices/{childId}/commands/{id}` | `type` ("locate"), `status` (pending / done / failed), `reason` (when failed: no_permission, location_off, no_fix, expired, write_failed), `requestedAt`, `answeredAt` | Parent (create, delete on Remove) / Child (update) | Both |
 
 ## The `battery` field
 
@@ -37,9 +37,9 @@ Receivers read it live via a Firestore listener on the device doc — no request
 | Step | Actor | Action |
 |------|-------|--------|
 | 1 | Parent | Create `commands/{id}` → `{ type: "locate", status: "pending" }` |
-| 2 | Backend | Cloud Function (or Firestore trigger) sends high-priority FCM to `fcmToken` |
-| 3 | Child | FCM wakes app → gets a fix → writes `locations/{id}` → sets command `done` |
-| 4 | Parent | Listener on `locations` shows the new pin |
+| 2 | Child | Kavach Kid sees the pending request itself — no server or push (free plan): the Real-time service listens and answers in seconds; the 15-minute job and opening the app answer anything still pending |
+| 3 | Child | One high-accuracy fix within 30 s (else the last known fix, with `fixAgeSec`) → writes `locations/{id}` → sets the command `done`; or sets `failed` + `reason`. Requests over an hour old are closed as `expired` |
+| 4 | Parent | Listener on the command shows done / why it failed; listener on `locations` shows the new pin |
 
 ## Pairing
 
@@ -76,3 +76,20 @@ If the target changes mid-way (another parent app is merging it into a newer
 pairing), the page is not deleted from the source, so no history is stranded;
 the next run copies it to the right record. Safe to interrupt and re-run.
 `commands` are not moved.
+
+## Removing a phone
+
+Settings › Children & devices › Remove (the parent types REMOVE). The parent
+app deletes the phone's `sms`, `calls`, `locations` and `commands` (batches of
+100 deletes; each needs one cached device lookup in the rules) and then the
+device record. Kavach Kid notices (its own record now reads as denied), stops
+uploading SMS and calls, registers itself again without an owner and shows
+"Not paired". A new pairing starts like a fresh install (only the last 24 h of
+sent SMS), never the gap.
+
+## Several parent accounts on one device
+
+Kavach Family and Kavach Desktop can keep several email accounts signed in;
+each uses its own named Firebase app (its own sign-in). One is shown at a time
+(switch from the top bar); alerts come from all of them. Nothing about this is
+stored in Firestore.

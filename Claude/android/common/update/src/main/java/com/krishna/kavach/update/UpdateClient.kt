@@ -26,8 +26,10 @@ object UpdateClient {
         return c
     }
 
-    fun fetchManifest(userAgent: String): String {
-        val c = open(UpdateManifest.FEED_URL, userAgent)
+    fun fetchManifest(userAgent: String): String = fetchText(UpdateManifest.FEED_URL, userAgent, MAX_MANIFEST_BYTES)
+
+    fun fetchText(url: String, userAgent: String, maxBytes: Int = MAX_MANIFEST_BYTES * 8): String {
+        val c = open(url, userAgent)
         try {
             val out = java.io.ByteArrayOutputStream()
             c.inputStream.use { input ->
@@ -36,7 +38,7 @@ object UpdateClient {
                     val n = input.read(buf)
                     if (n < 0) break
                     out.write(buf, 0, n)
-                    if (out.size() > MAX_MANIFEST_BYTES) throw IOException("update feed is too large")
+                    if (out.size() > maxBytes) throw IOException("the server's answer is too large")
                 }
             }
             return out.toString("UTF-8")

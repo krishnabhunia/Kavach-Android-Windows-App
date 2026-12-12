@@ -15,8 +15,19 @@ class LocationProvider(context: Context) {
     @SuppressLint("MissingPermission")
     fun currentLocation(onResult: (Location?) -> Unit) {
         val cts = CancellationTokenSource()
-        client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
-            .addOnSuccessListener { onResult(it) }
-            .addOnFailureListener { onResult(null) }
+        runCatching {
+            client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
+                .addOnSuccessListener { onResult(it) }
+                .addOnFailureListener { onResult(null) }
+        }.onFailure { onResult(null) }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun lastLocation(onResult: (Location?) -> Unit) {
+        runCatching {
+            client.lastLocation
+                .addOnSuccessListener { onResult(it) }
+                .addOnFailureListener { onResult(null) }
+        }.onFailure { onResult(null) }
     }
 }

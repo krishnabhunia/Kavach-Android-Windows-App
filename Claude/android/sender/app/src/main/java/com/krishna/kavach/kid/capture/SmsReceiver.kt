@@ -7,6 +7,7 @@ import android.provider.Telephony
 import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
 import com.krishna.kavach.kid.data.FirebaseRepo
+import com.krishna.kavach.kid.data.PairState
 
 /** Catches an incoming SMS and uploads sender + body to Firestore. */
 class SmsReceiver : BroadcastReceiver() {
@@ -14,6 +15,7 @@ class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+        if (!PairState.isPaired(context)) return   // removed by the parent / not paired
 
         val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
         // A multipart SMS arrives as several parts; join the bodies, keep one record.

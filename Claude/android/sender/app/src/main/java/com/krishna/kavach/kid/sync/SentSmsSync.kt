@@ -10,6 +10,7 @@ import androidx.core.content.ContextCompat
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.krishna.kavach.kid.data.FirebaseRepo
+import com.krishna.kavach.kid.data.PairState
 import java.util.concurrent.TimeUnit
 
 /**
@@ -52,6 +53,11 @@ object SentSmsSync {
         Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE
     )
 
+    /** A new pairing starts like a fresh install: only the last 24 h is sent, never the gap. */
+    fun resetForNewPairing(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(KEY_LAST_ID, -1L).apply()
+    }
+
     fun hasPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) ==
             PackageManager.PERMISSION_GRANTED
@@ -75,6 +81,7 @@ object SentSmsSync {
             return 0
         }
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return 0
+        if (!PairState.isPaired(context)) return 0   // removed by the parent / not paired
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val repo = FirebaseRepo()
         return try {

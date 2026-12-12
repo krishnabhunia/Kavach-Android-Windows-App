@@ -1,13 +1,17 @@
 package com.krishna.kavach.family
 
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
+import android.widget.PopupMenu
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -15,38 +19,57 @@ import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.ListenerRegistration
+import com.krishna.kavach.family.alerts.AlertWorker
+import com.krishna.kavach.family.data.Accounts
+import com.krishna.kavach.family.data.CallItem
 import com.krishna.kavach.family.data.ChildDevice
+import com.krishna.kavach.family.data.FamilyPrefs
+import com.krishna.kavach.family.data.FamilyText
+import com.krishna.kavach.family.data.LocationFix
 import com.krishna.kavach.family.data.DeviceMerge
 import com.krishna.kavach.family.data.MergeStep
 import com.krishna.kavach.family.data.FamilyRepo
-import com.krishna.kavach.family.data.PairingCode
+import com.krishna.kavach.family.data.SmsFormat
 import com.krishna.kavach.family.data.SmsItem
 import com.krishna.kavach.family.data.SmsThreads
 import com.krishna.kavach.family.databinding.ActivityMainBinding
 import com.krishna.kavach.family.ui.BubbleAdapter
+import com.krishna.kavach.family.ui.CallAdapter
 import com.krishna.kavach.family.ui.ConvoRow
 import com.krishna.kavach.family.ui.SmsAdapter
 import com.krishna.kavach.family.ui.ThreadAdapter
-import com.krishna.kavach.update.UpdatePanel
+import com.krishna.kavach.update.Updater
+import org.osmdroid.config.Configuration
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.Polygon
 
 /**
- * Kavach Family: sign in, pair a child, watch the child's SMS live, either as
- * conversations (one per contact, chat bubbles) or as the flat "All" feed.
- * Calls, battery, map and Locate now arrive in later slices.
+ * Kavach Family: the shown account's children — SMS (conversations or the flat
+ * "All" feed), calls, and Locate now with a map. Accounts, pairing, removing a
+ * phone, alerts, updates and About Us live in Settings (⚙).
  */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
-    private val repo = FamilyRepo()
+    private var repo: FamilyRepo? = null
+    private var addingKey: String? = null    // Firebase app being signed in from "Add account"
     private val smsAdapter = SmsAdapter()
+    private val callAdapter = CallAdapter()
+    private var callsReg: ListenerRegistration? = null
+    private var locationsReg: ListenerRegistration? = null
+    private var stopLocate: (() -> Unit)? = null
+    private var locateAskedAt = 0L
+    private var latestFix: LocationFix? = null
+    private var tab = TAB_SMS
     private val threadAdapter = ThreadAdapter { openThread(it.key) }
     private val bubbleAdapter = BubbleAdapter()
 
     private var smsItems: List<SmsItem> = emptyList()
     private var showThreads = true          // Conversations (default) vs All
     private var openThreadKey: String? = null
-    private var restoredChildId: String? = null   // child shown before a rotation
-    private lateinit var updates: UpdatePanel
+    private var restoredChildId: String? = null   // child shown before a rotation / from an alert
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val retryMerge = Runnable { if (!isDestroyed) maybeMergeDuplicates(devices) }
@@ -87,24 +110,36 @@ class MainActivity : AppCompatActivity() {
     private var smsReg: ListenerRegistration? = null
     private var devices: List<ChildDevice> = emptyList()
     private var selectedChildId: String? = null
-    private var activeCode: String? = null
-    private var pairedCountAtCode = 0
 
     // Picks up a sign-in that finished while the activity was being recreated
     // (e.g. rotation): the old instance's callback is dropped, this one fires.
     private val authListener = FirebaseAuth.AuthStateListener { fa ->
-        if (fa.currentUser != null && binding.authGroup.visibility == View.VISIBLE) showHome()
+        if (fa.currentUser != null && binding.authGroup.visibility == View.VISIBLE) onSignedIn()
     }
+    private var listeningAuth: FirebaseAuth? = null
+    private val locateHint = Runnable { if (locateAskedAt > 0) binding.locateStatus.text = FamilyText.LOCATE_SLOW_HINT }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Accounts.ensure(this)
+        Configuration.getInstance().apply {
+            userAgentValue = "KavachFamily/" + Updater.currentVersion(this@MainActivity)
+            // Map tiles are cached inside the app (no storage permission needed).
+            osmdroidBasePath = java.io.File(cacheDir, "osmdroid")
+            osmdroidTileCache = java.io.File(cacheDir, "osmdroid/tiles")
+        }
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
         binding.smsList.layoutManager = LinearLayoutManager(this)
         binding.smsList.adapter = threadAdapter
-        updates = UpdatePanel(this, binding.updatesContainer, APP_KEY, getString(R.string.app_name), collapsible = true)
-        // Lets the daily update check say when a new version is out (Android 13+ asks once).
+        binding.callsList.layoutManager = LinearLayoutManager(this)
+        binding.callsList.adapter = callAdapter
+        binding.map.setTileSource(TileSourceFactory.MAPNIK)
+        binding.map.setMultiTouchControls(true)
+        binding.map.controller.setZoom(4.0)
+        binding.map.controller.setCenter(GeoPoint(20.59, 78.96))
+        // Alerts and the daily update check need notifications (Android 13+ asks once).
         if (savedInstanceState == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -116,11 +151,18 @@ class MainActivity : AppCompatActivity() {
             showThreads = id == R.id.modeThreads
             renderSms()
         }
+        binding.tabGroup.addOnButtonCheckedListener { _, id, checked ->
+            if (checked) showTab(when (id) { R.id.tabCalls -> TAB_CALLS; R.id.tabLocation -> TAB_LOCATION; else -> TAB_SMS })
+        }
 
         binding.signInButton.setOnClickListener { authenticate(create = false) }
         binding.createButton.setOnClickListener { authenticate(create = true) }
-        binding.signOutButton.setOnClickListener { signOut() }
-        binding.pairButton.setOnClickListener { newPairingCode() }
+        binding.forgotButton.setOnClickListener { sendReset() }
+        binding.cancelAddButton.setOnClickListener { cancelAdd() }
+        binding.settingsButton.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        binding.accountChip.setOnClickListener { showAccountMenu() }
+        binding.locateButton.setOnClickListener { locateNow() }
+        binding.mapsButton.setOnClickListener { openInMaps() }
 
         binding.deviceSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
@@ -129,45 +171,116 @@ class MainActivity : AppCompatActivity() {
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
 
+        showThreads = FamilyPrefs.threadsByDefault(this)
         savedInstanceState?.let {
-            activeCode = it.getString(KEY_CODE)
-            pairedCountAtCode = it.getInt(KEY_PAIRED_COUNT)
-            showThreads = it.getBoolean(KEY_SHOW_THREADS, true)
+            showThreads = it.getBoolean(KEY_SHOW_THREADS, showThreads)
             openThreadKey = it.getString(KEY_OPEN_THREAD)
             restoredChildId = it.getString(KEY_CHILD)
+            addingKey = it.getString(KEY_ADDING)
+            tab = it.getInt(KEY_TAB, TAB_SMS)
         }
         binding.smsModeGroup.check(if (showThreads) R.id.modeThreads else R.id.modeAll)
-        if (repo.uid() != null) showHome() else showAuth()
+        binding.tabGroup.check(when (tab) { TAB_CALLS -> R.id.tabCalls; TAB_LOCATION -> R.id.tabLocation; else -> R.id.tabSms })
+        handleIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    /** From an alert (account + child), from Settings (add account), or a normal start. */
+    private fun handleIntent(intent: Intent?) {
+        intent?.getStringExtra(EXTRA_ACCOUNT)?.let { key ->
+            if (Accounts.list(this).any { it.key == key }) Accounts.setActive(this, key)
+            restoredChildId = intent.getStringExtra(EXTRA_CHILD)
+            intent.removeExtra(EXTRA_ACCOUNT)
+        }
+        if (intent?.getBooleanExtra(EXTRA_ADD_ACCOUNT, false) == true) {
+            intent.removeExtra(EXTRA_ADD_ACCOUNT)
+            startAddAccount()
+            return
+        }
+        addingKey?.let { key ->
+            // Restored after a rotation: listen again, and pick up a sign-in that finished meanwhile.
+            listenAuth(key)
+            if (Accounts.auth(key).currentUser != null) onSignedIn() else showAuth(adding = true)
+            return
+        }
+        showActive()
     }
 
     override fun onStart() {
         super.onStart()
-        repo.addAuthListener(authListener)
-        updates.onStart()
+        AlertWorker.schedule(this)
+        Updater.schedule(this, APP_KEY, getString(R.string.app_name))
+        // Back from Settings: the account may have been switched or signed out.
+        if (addingKey == null && binding.authGroup.visibility != View.VISIBLE &&
+            Accounts.activeKey(this) != repo?.accountKey) showActive()
+        else if (addingKey == null && binding.authGroup.visibility == View.VISIBLE && Accounts.list(this).isNotEmpty()) showActive()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        binding.map.onResume()
+    }
+
+    override fun onPause() {
+        binding.map.onPause()
+        super.onPause()
     }
 
     override fun onStop() {
-        repo.removeAuthListener(authListener)
+        listeningAuth?.removeAuthStateListener(authListener)
+        listeningAuth = null
         super.onStop()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        // Keep the live pairing code across rotation so it can still be retired.
-        outState.putString(KEY_CODE, activeCode)
-        outState.putInt(KEY_PAIRED_COUNT, pairedCountAtCode)
         outState.putBoolean(KEY_SHOW_THREADS, showThreads)
         outState.putString(KEY_OPEN_THREAD, openThreadKey)
         outState.putString(KEY_CHILD, selectedChildId)
+        outState.putString(KEY_ADDING, addingKey)
+        outState.putInt(KEY_TAB, tab)
     }
 
     override fun onDestroy() {
         if (FamilyRepo.mergeListener === mergeListener) FamilyRepo.mergeListener = null
+        binding.root.removeCallbacks(locateHint)
         stopListeners()
         super.onDestroy()
     }
 
-    // --- Auth ---
+    // --- Accounts + auth ---
+
+    /** Shows the active account, or the sign-in form when none is signed in. */
+    private fun showActive() {
+        val key = Accounts.activeKey(this)
+        if (key == null) { repo = null; stopListeners(); showAuth(adding = false); return }
+        if (repo?.accountKey != key || binding.homeGroup.visibility != View.VISIBLE) {
+            stopListeners()
+            repo = FamilyRepo(key)
+            showHome()
+        }
+    }
+
+    private fun authRepo(): FamilyRepo {
+        val key = addingKey ?: Accounts.newSlot(this).also { addingKey = it }
+        return FamilyRepo(key)
+    }
+
+    private fun startAddAccount() {
+        if (addingKey == null) addingKey = Accounts.newSlot(this)
+        showAuth(adding = true)
+    }
+
+    private fun cancelAdd() {
+        addingKey?.let { key -> if (Accounts.list(this).none { it.key == key }) Accounts.discard(this, key) }
+        addingKey = null
+        showActive()
+    }
 
     private fun authenticate(create: Boolean) {
         val email = binding.emailInput.text.toString().trim()
@@ -177,13 +290,35 @@ class MainActivity : AppCompatActivity() {
             return
         }
         setAuthBusy(true)
+        val r = authRepo()
+        listenAuth(r.accountKey)
         val onOk = {
             setAuthBusy(false)
-            if (binding.authGroup.visibility == View.VISIBLE) showHome()
+            if (binding.authGroup.visibility == View.VISIBLE) onSignedIn()
         }
         val onError = { msg: String -> setAuthBusy(false); showError(msg) }
-        if (create) repo.createAccount(this, email, password, onOk, onError)
-        else repo.signIn(this, email, password, onOk, onError)
+        if (create) r.createAccount(this, email, password, onOk, onError)
+        else r.signIn(this, email, password, onOk, onError)
+    }
+
+    private fun listenAuth(key: String) {
+        listeningAuth?.removeAuthStateListener(authListener)
+        listeningAuth = Accounts.auth(key).also { it.addAuthStateListener(authListener) }
+    }
+
+    /** A sign-in finished in [addingKey]: remember the account and show it. */
+    private fun onSignedIn() {
+        val key = addingKey ?: return
+        val acc = Accounts.remember(this, key)
+        addingKey = null
+        if (acc != null && acc.key != key) toast("${acc.email} is already signed in — switched to it.")
+        showActive()
+    }
+
+    private fun sendReset() {
+        val email = binding.emailInput.text.toString().trim()
+        if (email.isEmpty()) { showError("Type your email first, then tap \"Forgot password?\"."); return }
+        authRepo().sendPasswordReset(email, onOk = { toast("Password reset email sent to $email.") }, onError = ::showError)
     }
 
     private fun setAuthBusy(busy: Boolean) {
@@ -191,67 +326,68 @@ class MainActivity : AppCompatActivity() {
         binding.createButton.isEnabled = !busy
     }
 
-    private fun signOut() {
-        activeCode?.let { repo.deletePairingCode(it) }
-        activeCode = null
-        stopListeners()
-        repo.signOut()
-        showAuth()
+    private fun showAccountMenu() {
+        val accounts = Accounts.list(this)
+        val menu = PopupMenu(this, binding.accountChip)
+        accounts.forEachIndexed { i, a ->
+            menu.menu.add(0, i, i, (if (a.key == repo?.accountKey) "✓ " else "") + a.email.ifBlank { a.uid })
+        }
+        menu.menu.add(0, MENU_MANAGE, accounts.size, "Manage accounts…")
+        menu.setOnMenuItemClickListener { item ->
+            if (item.itemId == MENU_MANAGE) {
+                startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_OPEN, SettingsActivity.GROUP_ACCOUNTS))
+            } else accounts.getOrNull(item.itemId)?.let { a ->
+                if (a.key != repo?.accountKey) { Accounts.setActive(this, a.key); showActive() }
+            }
+            true
+        }
+        menu.show()
     }
 
     // --- Screens ---
 
-    private fun showAuth() {
+    private fun showAuth(adding: Boolean) {
         clearError()
         binding.authGroup.visibility = View.VISIBLE
         binding.homeGroup.visibility = View.GONE
+        binding.accountChip.visibility = View.INVISIBLE
         binding.passwordInput.setText("")
+        binding.authTitle.text = getString(if (adding && Accounts.list(this).isNotEmpty()) R.string.add_account_title else R.string.sign_in)
+        binding.authIntro.text = getString(if (adding && Accounts.list(this).isNotEmpty()) R.string.add_account_intro else R.string.auth_intro)
+        binding.cancelAddButton.visibility = if (adding && Accounts.list(this).isNotEmpty()) View.VISIBLE else View.GONE
     }
 
     private fun showHome() {
+        val r = repo ?: return
         clearError()
         binding.authGroup.visibility = View.GONE
         binding.homeGroup.visibility = View.VISIBLE
-        binding.signedInAs.text = getString(R.string.signed_in_as, repo.email() ?: "")
-        val code = activeCode
-        if (code != null) {
-            binding.pairCode.text = getString(R.string.pair_code_shown, code)
-            binding.pairCode.visibility = View.VISIBLE
-        } else {
-            binding.pairCode.visibility = View.GONE
-        }
+        binding.accountChip.visibility = View.VISIBLE
+        binding.accountChip.text = (r.email() ?: "Account") + " ▾"
         smsItems = emptyList()
         renderSms()
         devicesReg?.remove()
-        devicesReg = repo.listenDevices(::onDevices, ::showError)
+        devicesReg = r.listenDevices(::onDevices, ::showError)
     }
 
     // --- Devices + pairing ---
 
     private fun onDevices(list: List<ChildDevice>) {
         clearError()
-        val code = activeCode
-        if (code != null && list.size > pairedCountAtCode) {
-            // A new child used the code: retire it so it cannot bind another device.
-            repo.deletePairingCode(code)
-            activeCode = null
-            binding.pairCode.text = getString(R.string.pair_done)
-        }
         devices = list
         maybeMergeDuplicates(list)
         binding.deviceSpinner.adapter = ArrayAdapter(
             this, android.R.layout.simple_spinner_dropdown_item, list.map { it.name }
         )
         binding.deviceRow.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
+        binding.noChildren.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
         if (list.isEmpty()) {
             selectedChildId = null
-            smsReg?.remove()
-            smsReg = null
+            stopChildListeners()
             smsItems = emptyList()
             openThreadKey = null
             renderSms()
-            binding.emptyText.text = getString(R.string.no_children)
-            binding.emptyText.visibility = View.VISIBLE
+            binding.emptyText.visibility = View.GONE
             return
         }
         val wanted = selectedChildId ?: restoredChildId
@@ -259,33 +395,13 @@ class MainActivity : AppCompatActivity() {
         val keep = list.indexOfFirst { it.childId == wanted }.takeIf { it >= 0 } ?: 0
         binding.deviceSpinner.setSelection(keep)
         selectChild(list[keep].childId)
+        renderDeviceInfo()
     }
 
-    private fun newPairingCode(attempt: Int = 1) {
-        binding.pairButton.isEnabled = false
-        if (attempt == 1) activeCode?.let { repo.deletePairingCode(it) }
-        // Remember the code before the write so a rotation mid-write keeps it.
-        val code = PairingCode.generate()
-        activeCode = code
-        pairedCountAtCode = devices.size
-        repo.writePairingCode(
-            this, code,
-            onOk = {
-                binding.pairButton.isEnabled = true
-                binding.pairCode.text = getString(R.string.pair_code_shown, code)
-                binding.pairCode.visibility = View.VISIBLE
-            },
-            onError = { taken, msg ->
-                if (taken && attempt < FamilyRepo.MAX_CODE_ATTEMPTS) {
-                    newPairingCode(attempt + 1)
-                } else {
-                    activeCode = null
-                    binding.pairButton.isEnabled = true
-                    binding.pairCode.visibility = View.GONE
-                    showError(msg)
-                }
-            }
-        )
+    private fun renderDeviceInfo() {
+        val d = devices.firstOrNull { it.childId == selectedChildId }
+        binding.deviceInfo.text = if (d == null) "" else
+            FamilyText.battery(d.batteryLevel, d.charging) + " · " + FamilyText.ago(d.lastSeen, System.currentTimeMillis())
     }
 
     // --- Duplicate pairing merge ---
@@ -302,7 +418,7 @@ class MainActivity : AppCompatActivity() {
         val steps = DeviceMerge.plan(list)
         if (steps.isEmpty()) { showMergeStatus(null); return }
         // false = a merge is already running (maybe from before a rotation); its result reaches mergeListener.
-        repo.runMerges(steps)
+        repo?.runMerges(steps)
     }
 
     private fun showMergeStatus(text: String?) {
@@ -313,22 +429,134 @@ class MainActivity : AppCompatActivity() {
     // --- SMS feed ---
 
     private fun selectChild(childId: String) {
-        if (childId == selectedChildId && smsReg != null) return
+        val r = repo ?: return
+        if (childId == selectedChildId && smsReg != null) { renderDeviceInfo(); return }
         // A conversation from another child must not stay open (kept across rotation for the same child).
         if (selectedChildId != null && childId != selectedChildId) openThreadKey = null
         selectedChildId = childId
-        smsReg?.remove()
+        stopChildListeners()
         smsItems = emptyList()
         renderSms()
+        renderDeviceInfo()
         binding.emptyText.text = getString(R.string.loading_sms)
         binding.emptyText.visibility = View.VISIBLE
-        smsReg = repo.listenSms(childId, { items ->
+        smsReg = r.listenSms(childId, { items ->
             clearError()
             smsItems = items
             renderSms()
             binding.emptyText.text = getString(R.string.no_sms)
             binding.emptyText.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
-        }, ::showError)
+        }, ::showError, FamilyPrefs.smsLimit(this))
+        binding.callsEmpty.text = "Loading calls…"
+        callsReg = r.listenCalls(childId, ::onCalls, ::showError)
+        locationsReg = r.listenLocations(childId, ::onFixes, ::showError)
+    }
+
+    private fun stopChildListeners() {
+        smsReg?.remove(); smsReg = null
+        callsReg?.remove(); callsReg = null
+        locationsReg?.remove(); locationsReg = null
+        stopLocate?.invoke(); stopLocate = null
+        locateAskedAt = 0
+        latestFix = null
+        binding.root.removeCallbacks(locateHint)
+        binding.locateStatus.text = ""
+        binding.lastFix.text = ""
+        binding.mapsButton.isEnabled = false
+        binding.map.overlays.clear()
+        binding.map.invalidate()
+        callAdapter.submitList(emptyList())
+    }
+
+    // --- Tabs: calls, location ---
+
+    private fun showTab(t: Int) {
+        tab = t
+        binding.smsPanel.visibility = if (t == TAB_SMS) View.VISIBLE else View.GONE
+        binding.callsPanel.visibility = if (t == TAB_CALLS) View.VISIBLE else View.GONE
+        binding.locationPanel.visibility = if (t == TAB_LOCATION) View.VISIBLE else View.GONE
+        closeThreadOnBack.isEnabled = t == TAB_SMS && binding.convoHeader.visibility == View.VISIBLE
+    }
+
+    private fun onCalls(items: List<CallItem>) {
+        callAdapter.submitList(items)
+        binding.callsEmpty.text = if (items.isEmpty()) "No calls yet. Calls on the child's phone appear here." else ""
+        binding.callsEmpty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun onFixes(fixes: List<LocationFix>) {
+        val map = binding.map
+        map.overlays.clear()
+        val latest = fixes.firstOrNull()
+        latestFix = latest
+        binding.mapsButton.isEnabled = latest != null
+        if (latest == null) {
+            binding.lastFix.text = "No location yet. Tap \"Locate now\"."
+            map.invalidate()
+            return
+        }
+        val now = System.currentTimeMillis()
+        val acc = latest.accuracy?.let { " · within ${it.toInt()} m" }.orEmpty()
+        val old = latest.fixAgeSec?.let { " · fix was ${it / 60} min old" }.orEmpty()
+        binding.lastFix.text = "Last location: ${SmsFormat.time(latest.ts)} (${FamilyText.ago(latest.ts, now)})$acc$old"
+        if (locateAskedAt > 0 && (latest.ts ?: 0) >= locateAskedAt) {
+            binding.locateStatus.text = FamilyText.locateStatus("done", null)
+            locateAskedAt = 0
+        }
+        fixes.drop(1).reversed().forEach { f ->
+            map.overlays.add(Marker(map).apply {
+                position = GeoPoint(f.lat, f.lng)
+                title = SmsFormat.time(f.ts)
+                alpha = 0.45f
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+            })
+        }
+        val here = GeoPoint(latest.lat, latest.lng)
+        latest.accuracy?.takeIf { it > 0 }?.let { r ->
+            map.overlays.add(Polygon(map).apply {
+                points = Polygon.pointsAsCircle(here, r)
+                fillPaint.color = 0x22C00000
+                outlinePaint.color = 0xFFC00000.toInt()
+                outlinePaint.strokeWidth = 2f
+            })
+        }
+        map.overlays.add(Marker(map).apply {
+            position = here
+            title = "Latest: " + SmsFormat.time(latest.ts)
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+        })
+        if (map.zoomLevelDouble < 15.0) map.controller.setZoom(16.0)
+        map.controller.animateTo(here)
+        map.invalidate()
+    }
+
+    private fun locateNow() {
+        val r = repo ?: return
+        val childId = selectedChildId ?: return
+        stopLocate?.invoke()
+        binding.locateButton.isEnabled = false
+        binding.root.postDelayed({ binding.locateButton.isEnabled = true }, 10_000)
+        locateAskedAt = System.currentTimeMillis() - 5_000   // allow for clock skew
+        binding.locateStatus.text = FamilyText.locateStatus("pending", null)
+        binding.root.removeCallbacks(locateHint)
+        binding.root.postDelayed(locateHint, LOCATE_HINT_MS)
+        stopLocate = r.requestLocate(childId, onStatus = { status, reason ->
+            if (childId != selectedChildId) return@requestLocate
+            if (status != "pending") {
+                binding.root.removeCallbacks(locateHint)
+                binding.locateStatus.text = FamilyText.locateStatus(status, reason)
+                if (status != "done") locateAskedAt = 0
+            }
+        }, onError = { msg -> locateAskedAt = 0; binding.root.removeCallbacks(locateHint); showError(msg) })
+    }
+
+    private fun openInMaps() {
+        val f = latestFix ?: return
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(FamilyText.mapsUrl(f.lat, f.lng))))
+        } catch (e: ActivityNotFoundException) {
+            showError("No app can open maps on this phone.")
+        }
     }
 
     // --- Conversations ---
@@ -376,12 +604,13 @@ class MainActivity : AppCompatActivity() {
     private fun showConvoHeader(title: String?) {
         binding.convoHeader.visibility = if (title == null) View.GONE else View.VISIBLE
         binding.convoTitle.text = title.orEmpty()
-        closeThreadOnBack.isEnabled = title != null
+        closeThreadOnBack.isEnabled = title != null && tab == TAB_SMS
     }
 
     private fun stopListeners() {
-        smsReg?.remove(); smsReg = null
+        stopChildListeners()
         devicesReg?.remove(); devicesReg = null
+        devices = emptyList()
         selectedChildId = null
         openThreadKey = null
     }
@@ -397,13 +626,23 @@ class MainActivity : AppCompatActivity() {
         binding.errorText.visibility = View.GONE
     }
 
+    private fun toast(msg: String) = android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show()
+
     companion object {
-        private const val KEY_CODE = "active_pairing_code"
-        private const val KEY_PAIRED_COUNT = "paired_count_at_code"
+        const val EXTRA_ACCOUNT = "account"
+        const val EXTRA_CHILD = "child"
+        const val EXTRA_ADD_ACCOUNT = "add_account"
+        private const val KEY_ADDING = "adding_account"
+        private const val KEY_TAB = "tab"
+        private const val TAB_SMS = 0
+        private const val TAB_CALLS = 1
+        private const val TAB_LOCATION = 2
+        private const val MENU_MANAGE = 9999
+        private const val LOCATE_HINT_MS = 60_000L
         private const val KEY_SHOW_THREADS = "sms_show_threads"
         private const val KEY_OPEN_THREAD = "sms_open_thread"
         private const val KEY_CHILD = "selected_child"
         private const val MERGE_RETRY_MS = 30_000L
-        private const val APP_KEY = "KavachFamily"   // name in the update feed (latest.json)
+        const val APP_KEY = "KavachFamily"   // name in the update feed (latest.json)
     }
 }

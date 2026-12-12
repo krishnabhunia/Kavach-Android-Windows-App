@@ -82,10 +82,21 @@ function batteryText(battery) {
 }
 
 /** Locate command status as the parent sees it. */
-function locateStatus(status) {
+const LOCATE_FAILURES = {
+  no_permission: 'location permission is off in Kavach Kid',
+  location_off: 'location is turned off on the phone',
+  no_fix: 'no GPS fix within 30 seconds',
+  expired: 'the request was over an hour old when the phone saw it',
+  write_failed: 'the phone could not upload the location'
+};
+
+function locateStatus(status, reason) {
   if (status === 'done') return 'Location received.';
   if (status === 'pending') return 'Waiting for the phone to answer…';
-  if (status === 'failed') return 'The phone could not get a location.';
+  if (status === 'failed') {
+    const why = LOCATE_FAILURES[reason];
+    return 'The phone could not get a location' + (why ? ': ' + why + '.' : '.');
+  }
   return '';
 }
 

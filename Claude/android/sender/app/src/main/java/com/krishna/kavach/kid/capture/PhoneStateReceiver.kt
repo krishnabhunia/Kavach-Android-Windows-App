@@ -7,6 +7,7 @@ import android.telephony.TelephonyManager
 import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
 import com.krishna.kavach.kid.data.FirebaseRepo
+import com.krishna.kavach.kid.data.PairState
 
 /**
  * Fires on phone-state changes. When a call ends (state returns to IDLE), it
@@ -20,6 +21,7 @@ class PhoneStateReceiver : BroadcastReceiver() {
         val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE)
         if (state != TelephonyManager.EXTRA_STATE_IDLE) return
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+        if (!PairState.isPaired(context)) return   // removed by the parent / not paired
         if (!CallLogReader.hasPermission(context)) return
 
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

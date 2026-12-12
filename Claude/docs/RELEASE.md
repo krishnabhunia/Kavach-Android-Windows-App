@@ -82,6 +82,8 @@ Every release is therefore **also** published to the public repo
 | 1 | Kavach Kid, Kavach Family | **Updates** section: "Check for updates daily" (default on) + "Check for updates" / "Update to x.y.z". Downloads the APK (SHA-256 checked) and opens Android's installer. The first time, Android asks to allow "Install unknown apps" for the app. The daily check notifies once per new version (Kavach Kid: not in the no-notification sync mode). |
 | 2 | Kavach Desktop | Checks at start and every 6 h; a top-right **Update to vx.y.z** button appears only when a newer version exists. Installed app: downloads and runs the new installer. Portable app: downloads the new exe next to the old one and restarts into it. |
 
+| 3 | All apps | Settings › Updates › **Other versions** lists every published version (GitHub releases API of `kavach-releases`) with Upgrade / Downgrade; each version is read from its own release's `latest.json` and SHA-256 checked. Desktop installs the older installer / portable exe over the current one. Android cannot install an older version over a newer one, so a downgrade saves the APK to Downloads (Android 10+), then opens Android's uninstall prompt; the user installs the file from Downloads (Family: sign in again; Kid: pair again — the parent apps merge the old entry). |
+
 Feed: `https://github.com/krishnabhunia/kavach-releases/releases/latest/download/latest.json`
 (written by `Claude/scripts/make_update_feed.py`).
 

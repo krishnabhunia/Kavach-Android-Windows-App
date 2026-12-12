@@ -3,8 +3,10 @@ package com.krishna.kavach.update
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
+import android.provider.MediaStore
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -129,6 +131,88 @@ object Updater {
                 Log.e(TAG, "Update download failed", e)
                 main.post { status("Download failed: ${e.message ?: e.javaClass.simpleName}") }
             }
+        }
+    }
+
+    /** Every published version, newest first; [done] runs on the main thread. */
+    fun listVersionsAsync(ctx: Context, appKey: String, done: (List<ReleaseInfo>, String?) -> Unit) {
+        val app = ctx.applicationContext
+        executor.execute {
+            try {
+                val list = UpdateManifest.parseReleases(UpdateClient.fetchText(UpdateManifest.RELEASES_API, userAgent(app, appKey)))
+                main.post { done(list, if (list.isEmpty()) "No versions published yet." else null) }
+            } catch (e: Exception) {
+                Log.e(TAG, "Listing versions failed", e)
+                main.post { done(emptyList(), "Could not list versions: ${e.message ?: e.javaClass.simpleName}") }
+            }
+        }
+    }
+
+    /** This app's download for one chosen version (its release's own latest.json). */
+    fun fetchVersionAsync(ctx: Context, appKey: String, tag: String, done: (AppUpdate?, String?) -> Unit) {
+        val app = ctx.applicationContext
+        executor.execute {
+            try {
+                val u = UpdateManifest.parse(UpdateClient.fetchText(UpdateManifest.tagFeedUrl(tag), userAgent(app, appKey)), appKey)
+                main.post { done(u, if (u == null) "That version has no download for this app." else null) }
+            } catch (e: Exception) {
+                Log.e(TAG, "Reading version $tag failed", e)
+                main.post { done(null, "Could not read that version: ${e.message ?: e.javaClass.simpleName}") }
+            }
+        }
+    }
+
+    /**
+     * Downgrade, step 1: Android never installs an older version over a newer
+     * one, so the checked APK is saved to Downloads (it must outlive this app);
+     * [onSaved] then explains the uninstall + install steps. Android 10+ only.
+     */
+    fun saveForDowngrade(activity: Activity, appKey: String, appName: String, update: AppUpdate,
+                         status: (String) -> Unit, onSaved: (String) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            status("Downgrading needs Android 10 or later on this phone.")
+            return
+        }
+        status("Downloading $appName ${update.version}…")
+        val app = activity.applicationContext
+        executor.execute {
+            val name = "${appKey}_${update.version}.apk"
+            val tmp = File(File(app.cacheDir, "updates").apply { mkdirs() }, name)
+            try {
+                UpdateClient.download(update, tmp, userAgent(app, appKey))   // SHA-256 checked
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "application/vnd.android.package-archive")
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val resolver = app.contentResolver
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw java.io.IOException("Downloads folder not available")
+                try {
+                    resolver.openOutputStream(uri)?.use { out -> tmp.inputStream().use { it.copyTo(out) } }
+                        ?: throw java.io.IOException("could not write to Downloads")
+                    resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+                } catch (e: Exception) {
+                    runCatching { resolver.delete(uri, null, null) }
+                    throw e
+                }
+                tmp.delete()
+                main.post { onSaved(name) }
+            } catch (e: Exception) {
+                Log.e(TAG, "Saving the older version failed", e)
+                tmp.delete()
+                main.post { status("Download failed: ${e.message ?: e.javaClass.simpleName}") }
+            }
+        }
+    }
+
+    /** Downgrade, step 2: Android's own "Uninstall this app?" prompt. */
+    fun requestUninstall(activity: Activity, status: (String) -> Unit) {
+        try {
+            activity.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:" + activity.packageName)))
+        } catch (e: ActivityNotFoundException) {
+            Log.e(TAG, "Uninstall prompt not available", e)
+            status("Open Android Settings › Apps to uninstall, then install the file from Downloads.")
         }
     }
 }

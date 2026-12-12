@@ -1,3 +1,8 @@
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
 plugins {
     id("com.android.application")
     id("com.google.gms.google-services")
@@ -11,6 +16,9 @@ val kavachVersionCode: Int = kavachVersion.split(".").let { p ->
     p[0].toInt() * 1_000_000 + p[1].toInt() * 1_000 + (p.getOrNull(2)?.toInt() ?: 0)
 }
 
+val kavachReleaseDate: String = LocalDate.now(ZoneId.of("Asia/Kolkata"))
+    .format(DateTimeFormatter.ofPattern("dd-MMM-yyyy", Locale.ENGLISH))
+
 android {
     namespace = "com.krishna.kavach.kid"
     compileSdk = 34
@@ -21,6 +29,8 @@ android {
         targetSdk = 34
         versionCode = kavachVersionCode
         versionName = kavachVersion
+        // About Us footer: "Released on dd-MMM-yyyy" (the day the release was built).
+        buildConfigField("String", "RELEASE_DATE", "\"$kavachReleaseDate\"")
     }
 
     // Release signing comes from the CI secrets (KAVACH_KEYSTORE_* environment
@@ -43,10 +53,12 @@ android {
     sourceSets {
         getByName("main") {
             kotlin.srcDir("../../common/update/src/main/java")
+            kotlin.srcDir("../../common/ui/src/main/java")
             res.srcDir("../../common/update/src/main/res")
         }
         getByName("test") {
             kotlin.srcDir("../../common/update/src/test/java")
+            kotlin.srcDir("../../common/ui/src/test/java")
         }
     }
 
@@ -69,6 +81,7 @@ android {
 
     buildFeatures {
         viewBinding = true
+        buildConfig = true
     }
 }
 

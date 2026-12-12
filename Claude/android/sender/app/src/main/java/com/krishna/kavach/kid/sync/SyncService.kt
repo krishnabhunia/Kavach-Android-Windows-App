@@ -19,11 +19,16 @@ import androidx.core.app.ServiceCompat
 import com.krishna.kavach.kid.MainActivity
 import com.krishna.kavach.kid.R
 import com.krishna.kavach.kid.capture.BatteryReceiver
+import com.krishna.kavach.kid.location.LocateResponder
+import com.krishna.kavach.kid.data.PairState
+import com.google.firebase.firestore.ListenerRegistration
 
 /**
  * "Real-time" mode: an always-on foreground service that watches the SMS store
  * and uploads sent SMS within seconds. While it runs it also keeps the
  * plug/unplug battery receiver alive in the background.
+ *
+ * It also answers the parent's "Locate now" requests within seconds.
  *
  * Android requires the visible "Kavach is active" notification for this.
  */
@@ -33,6 +38,8 @@ class SyncService : Service() {
     private var handler: Handler? = null
     private var observer: ContentObserver? = null
     private var batteryReceiver: BatteryReceiver? = null
+    private var locateListener: ListenerRegistration? = null
+    private var pairListener: ListenerRegistration? = null
 
     private val syncNow = Runnable {
         try {
@@ -44,13 +51,7 @@ class SyncService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-        } else 0
-        try {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), type)
-        } catch (e: Exception) {
-            Log.e(TAG, "startForeground refused; stopping", e)
+        if (!startInForeground()) {
             stopSelf()
             return
         }
@@ -79,11 +80,57 @@ class SyncService : Service() {
             .getOrNull()
 
         h.post(syncNow) // catch up on anything sent while the service was down
+
+        attachListeners()
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    /**
+     * Needs the anonymous sign-in: on a fresh install it may not be done yet, so
+     * this runs again on every start command (Kavach Kid restarts the service
+     * once sign-in completes) until both listeners are attached.
+     */
+    private fun attachListeners() {
+        // Notice at once when the parent removes this phone (stops uploading).
+        if (pairListener == null) pairListener = runCatching { PairState.listen(this) }
+            .onFailure { e -> Log.e(TAG, "Pairing watch failed", e) }
+            .getOrNull()
+        // Answer the parent's "Locate now" within seconds (no push or server needed).
+        if (locateListener == null) locateListener = runCatching { LocateResponder.listen(this) }
+            .onFailure { e -> Log.e(TAG, "Locate listener failed", e) }
+            .getOrNull()
+    }
+
+    /**
+     * Declares the location type too when location is allowed, so Android 14+
+     * lets the service read GPS with the screen off. Falls back to specialUse
+     * only if Android refuses (e.g. started from the background at boot).
+     */
+    private fun startInForeground(): Boolean {
+        val special = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        } else 0
+        val withLocation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && LocateResponder.hasPermission(this)) {
+            special or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        } else special
+        for (type in listOf(withLocation, special).distinct()) {
+            try {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), type)
+                return true
+            } catch (e: Exception) {
+                Log.e(TAG, "startForeground refused for type $type", e)
+            }
+        }
+        return false
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (worker != null) attachListeners()
+        return START_STICKY
+    }
 
     override fun onDestroy() {
+        locateListener?.remove()
+        pairListener?.remove()
         observer?.let { runCatching { contentResolver.unregisterContentObserver(it) } }
         batteryReceiver?.let { runCatching { unregisterReceiver(it) } }
         handler?.removeCallbacksAndMessages(null)

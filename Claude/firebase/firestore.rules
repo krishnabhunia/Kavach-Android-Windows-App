@@ -131,7 +131,8 @@ service cloud.firestore {
         allow read: if isOwner(childId) || isDevice(childId);
         allow create: if isOwner(childId);
         allow update: if isDevice(childId);
-        allow delete: if false;
+        // The owning parent may delete requests when it removes the phone.
+        allow delete: if isOwner(childId);
       }
     }
 
