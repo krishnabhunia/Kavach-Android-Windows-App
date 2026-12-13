@@ -2,74 +2,65 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { detectOtp } = require('../src/shared/otp.js');
+const { detectCodes } = require('../src/shared/otp.js');
 
-test('detects a plain 6-digit OTP with a keyword', () => {
-  const r = detectOtp('Your Flipkart 482913 is the OTP. Do not share.');
-  assert.equal(r.code, '482913');
-  assert.equal(r.match, '482913');
-  assert.equal('Your Flipkart 482913 is the OTP. Do not share.'.slice(r.start, r.end), '482913');
+const codes = (t) => detectCodes(t).map((c) => c.code);
+
+test('tags every code in a multi-code message (digits and alphanumeric)', () => {
+  const t = 'For the registration number 965365 your OTP against it is 563254 for application number TYUD6365.';
+  assert.deepEqual(codes(t), ['965365', '563254', 'TYUD6365']);
+  // ranges line up with the original text
+  for (const c of detectCodes(t)) assert.equal(t.slice(c.start, c.end), c.code);
 });
 
-test('detects a 4-digit code', () => {
-  assert.equal(detectOtp('OTP is 1234').code, '1234');
+test('tags a plain OTP with no keyword', () => {
+  assert.deepEqual(codes('Test 839748 okay'), ['839748']);
 });
 
-test('normalises a space-split code to digits', () => {
-  const r = detectOtp('123 456 is your verification code');
-  assert.equal(r.code, '123456');
-  assert.equal(r.match, '123 456');
+test('tags a 4-digit code', () => {
+  assert.deepEqual(codes('Test 6748'), ['6748']);
 });
 
-test('normalises a hyphen-split code', () => {
-  assert.equal(detectOtp('Your login code: 12-3456').code, '123456');
+test('tags an alphanumeric card-style token', () => {
+  assert.deepEqual(codes('ICICI Card XX7005 debited'), ['XX7005']);
 });
 
-test('picks the digit run nearest the keyword when two numbers appear', () => {
-  // amount first, OTP second — OTP keyword sits beside 779211
-  const r = detectOtp('Paid Rs 2500. Use OTP 779211 to confirm.');
-  assert.equal(r.code, '779211');
+test('tags a code that ends a sentence (trailing period kept out)', () => {
+  assert.deepEqual(codes('Your code is 563254.'), ['563254']);
 });
 
-test('ignores long phone-like numbers (>8 digits)', () => {
-  // 10-digit number must not be taken even though a keyword is present
-  const r = detectOtp('Verification sent to 9876543210, enter code 5521');
-  assert.equal(r.code, '5521');
+test('skips amounts, dates and times', () => {
+  assert.deepEqual(codes('A/c debited INR 50.00 Dt 13-12-26 11:30'), []);
 });
 
-test('returns null with no OTP keyword', () => {
-  assert.equal(detectOtp('Call me on 482913 later'), null);
+test('skips a thousands-separated amount', () => {
+  assert.deepEqual(codes('Card debited for INR 1,234.00 today'), []);
 });
 
-test('returns null when keyword present but no 4–8 digit run', () => {
-  assert.equal(detectOtp('Enter the OTP from the email, code 12'), null);
+test('skips long phone / tracking numbers', () => {
+  assert.deepEqual(codes('Call 9876543210 now'), []);          // 10 digits
+  assert.deepEqual(codes('AWB:153799466035658 shipped'), []);  // 15 digits
+});
+
+test('skips plain words with no digit', () => {
+  assert.deepEqual(codes('Check Lol Not okay'), []);
+});
+
+test('skips tokens shorter than 4', () => {
+  assert.deepEqual(codes('PIN 12 and ref 7'), []);
+});
+
+test('tags several mixed codes in one message', () => {
+  assert.deepEqual(codes('OTP 123456 ref AB12CD done'), ['123456', 'AB12CD']);
 });
 
 test('handles empty / non-string input', () => {
-  assert.equal(detectOtp(''), null);
-  assert.equal(detectOtp(null), null);
-  assert.equal(detectOtp(undefined), null);
+  assert.deepEqual(detectCodes(''), []);
+  assert.deepEqual(detectCodes(null), []);
+  assert.deepEqual(detectCodes(undefined), []);
 });
 
-test('is case-insensitive on the keyword', () => {
-  assert.equal(detectOtp('your one-time Passcode is 908172').code, '908172');
-});
-
-// Regression (Codex P2): a complete code followed by an unrelated number must
-// not be merged into one over-long code.
-test('does not merge a complete OTP with a trailing number across a newline', () => {
-  assert.equal(detectOtp('Your OTP is 123456\n10 minutes validity.').code, '123456');
-});
-
-test('does not merge a complete OTP with a trailing number across a space', () => {
-  assert.equal(detectOtp('Your OTP is 123456 10 minutes validity.').code, '123456');
-});
-
-test('does not discard the OTP when a longer combined run would exceed 8 digits', () => {
-  // 123456 (OTP) then 7890 — must still return the keyword-adjacent 123456
-  assert.equal(detectOtp('Use OTP 123456 7890 is the ref').code, '123456');
-});
-
-test('still merges a genuine 8-digit split code (4+4)', () => {
-  assert.equal(detectOtp('Your verification code is 1234 5678').code, '12345678');
+test('accepts an 8-digit code but not a 9-digit run', () => {
+  assert.deepEqual(codes('code 12345678 here'), ['12345678']);
+  assert.deepEqual(codes('code 123456789 here'), []);
 });
