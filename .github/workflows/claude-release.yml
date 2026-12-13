@@ -413,6 +413,14 @@ jobs:
           fi
           V="${{ needs.version.outputs.base }}"
           PUB=krishnabhunia/kavach-releases
+          # The public releases repo is optional (it powers in-app updates). If it
+          # doesn't exist yet, skip publishing with a warning rather than failing
+          # the whole release — the apps still build and the main-repo release is
+          # already created above.
+          if ! gh repo view "$PUB" >/dev/null 2>&1; then
+            echo "::warning::$PUB does not exist yet, so claude-v${V} was not published there and the apps' Update buttons won't see it. Create the public repo $PUB (keep KAVACH_RELEASES_TOKEN with repo scope) to enable in-app updates."
+            exit 0
+          fi
           if gh release view "claude-v${V}" -R "$PUB" >/dev/null 2>&1; then
             echo "::notice::claude-v${V} already in $PUB"; exit 0
           fi
