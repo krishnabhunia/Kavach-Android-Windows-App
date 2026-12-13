@@ -17,8 +17,13 @@ version. Kavach Kid, Kavach Family and Kavach Desktop all build with it: Gradle
 reads it for `versionName` / `versionCode` (x×1,000,000 + y×1,000 + z), and
 `npm run sync-version` (run by every Desktop build) copies it into
 `package.json`. Any change to any app bumps `Claude/VERSION`, so every app
-ships with the new number even if only one of them changed. `claude-validate`
-fails if the apps drift apart.
+ships with the new number even if only one of them changed. The `structure`
+job of this workflow fails if the apps drift apart.
+
+**One pipeline.** A change under `Claude/` starts one run of this workflow. Its jobs:
+`version`, the checks `structure` and `firestore-rules` (a separate workflow,
+`claude-validate`, until 13 Dec 2026), `android`, `windows`, `package` and `release`.
+The build and the release do not wait for the two checks; a failed check fails the run.
 
 ## What the zip contains
 

@@ -1,4 +1,4 @@
-// Firestore rules tests for the duplicate-pairing merge (run by claude-validate):
+// Firestore rules tests for the duplicate-pairing merge (run by the firestore-rules job of claude-release.yml):
 //   npm ci && npm test        (starts the Firestore emulator; needs Java)
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
 import { doc, setDoc, getDoc, deleteDoc, writeBatch, Timestamp, serverTimestamp } from 'firebase/firestore';
