@@ -54,3 +54,22 @@ test('handles empty / non-string input', () => {
 test('is case-insensitive on the keyword', () => {
   assert.equal(detectOtp('your one-time Passcode is 908172').code, '908172');
 });
+
+// Regression (Codex P2): a complete code followed by an unrelated number must
+// not be merged into one over-long code.
+test('does not merge a complete OTP with a trailing number across a newline', () => {
+  assert.equal(detectOtp('Your OTP is 123456\n10 minutes validity.').code, '123456');
+});
+
+test('does not merge a complete OTP with a trailing number across a space', () => {
+  assert.equal(detectOtp('Your OTP is 123456 10 minutes validity.').code, '123456');
+});
+
+test('does not discard the OTP when a longer combined run would exceed 8 digits', () => {
+  // 123456 (OTP) then 7890 — must still return the keyword-adjacent 123456
+  assert.equal(detectOtp('Use OTP 123456 7890 is the ref').code, '123456');
+});
+
+test('still merges a genuine 8-digit split code (4+4)', () => {
+  assert.equal(detectOtp('Your verification code is 1234 5678').code, '12345678');
+});

@@ -19,10 +19,14 @@
 const OTP_KEYWORDS =
   /\b(?:one[\s-]?time|verification|verify|passcode|pass\s?code|security\s?code|login\s?code|auth(?:entication)?\s?code|otp|code|pin)\b/i;
 
-// A passcode candidate: either two short digit groups split by a single space
-// or hyphen ("123 456", "12-3456"), or a single 4–8 digit run. The split form
-// is listed first so it is preferred over matching just one of its halves.
-const CODE_CANDIDATE = /\b\d{1,7}[\s -]\d{1,7}\b|\b\d{4,8}\b/g;
+// A passcode candidate: either two SHORT digit groups (each ≤4 digits) split by
+// a single space, NBSP or hyphen ("123 456", "12-3456", "1234 5678"), or a
+// single 4–8 digit run. Each half of a split is capped at 4 digits and the
+// separator excludes newlines/tabs, so a complete code followed by unrelated
+// text ("123456\n10 min", "123456 valid 10") is NOT merged — the standalone
+// run wins instead. The split form is listed first so a genuine split is
+// preferred over matching just one of its halves.
+const CODE_CANDIDATE = /\b\d{1,4}[  -]\d{1,4}\b|\b\d{4,8}\b/g;
 
 function keywordPositions(text) {
   const re = new RegExp(OTP_KEYWORDS.source, 'gi');
