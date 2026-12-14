@@ -146,17 +146,22 @@ function toggleGroup(which, bucket, rerender) {
 function groupHeader(which, bucket, count, rerender, { cell } = {}) {
   const open = isGroupOpen(which, bucket);
   const label = (open ? '▾ ' : '▸ ') + bucket + ' (' + count + ')';
+  const activate = () => toggleGroup(which, bucket, rerender);
+  const onKey = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); } };
+  // The focusable, keyboard-operable element (td for the table, li for lists).
+  const focusTarget = cell ? el('td', 'grp-cell', label) : el('li', 'grp-row', label);
+  focusTarget.tabIndex = 0;
+  focusTarget.setAttribute('role', 'button');
+  focusTarget.setAttribute('aria-expanded', String(open));
+  focusTarget.addEventListener('click', activate);
+  focusTarget.addEventListener('keydown', onKey);
   if (cell) {
+    focusTarget.colSpan = cell;
     const tr = el('tr', 'grp-row');
-    const td = el('td', 'grp-cell', label);
-    td.colSpan = cell;
-    tr.append(td);
-    tr.addEventListener('click', () => toggleGroup(which, bucket, rerender));
+    tr.append(focusTarget);
     return tr;
   }
-  const li = el('li', 'grp-row', label);
-  li.addEventListener('click', () => toggleGroup(which, bucket, rerender));
-  return li;
+  return focusTarget;
 }
 
 function matchesQuery(q, ...fields) {
@@ -902,6 +907,7 @@ function clearFeeds() {
   $('convoBody').replaceChildren();
   $('convoHead').textContent = '';
   state.smsMessages = [];
+  state.calls = [];
   state.openThread = null;
   delete $('convoBody').dataset.key;
   show('smsThreadsView', false);
@@ -999,7 +1005,7 @@ function renderFlatSms() {
 
 function renderThreads() {
   const all = groupThreads(state.smsMessages);
-  const threads = all.filter((t) => matchesQuery(state.smsQuery, t.address, threadSnippet(t.last)));
+  const threads = all.filter((t) => matchesQuery(state.smsQuery, t.address, ...t.messages.map((m) => m.body)));
   if (!threads.some((t) => t.key === state.openThread)) {
     state.openThread = threads.length ? threads[0].key : null;
   }
