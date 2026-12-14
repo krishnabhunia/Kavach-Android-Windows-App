@@ -38,7 +38,7 @@ import {
   documentId
 } from 'firebase/firestore';
 import { MERGE_COLLECTIONS, planMerges, sameRecord } from '../shared/merge.js';
-import { detectOtp } from '../shared/otp.js';
+import { detectCodes } from '../shared/otp.js';
 import {
   generatePairingCode,
   smsDirection,
@@ -128,30 +128,32 @@ function show(id, visible) {
   $(id).hidden = !visible;
 }
 
-// Fill `container` with an SMS body. If the text looks like a one-time passcode,
-// the code is wrapped in a chip with a copy button that copies only the digits;
-// otherwise the body is written as plain text. Text is only ever set via text
-// nodes / textContent, never as HTML.
+// Fill `container` with an SMS body. Every code-like token (OTP, reference,
+// application/registration number — digits or alphanumeric) is wrapped in a
+// chip with its own copy button; a message can carry several. Text is only ever
+// set via text nodes / textContent, never as HTML.
 function renderMessageBody(container, body) {
   const text = body || '';
-  const hit = detectOtp(text);
-  if (!hit) {
+  const hits = detectCodes(text);
+  if (!hits.length) {
     container.append(document.createTextNode(text));
     return;
   }
-  const before = text.slice(0, hit.start);
-  const after = text.slice(hit.end);
-  if (before) container.append(document.createTextNode(before));
-  const chip = el('span', 'otp-chip');
-  chip.append(el('span', 'otp-code', hit.match));
-  const btn = el('button', 'otp-copy', '📋');
-  btn.type = 'button';
-  btn.title = 'Copy OTP';
-  btn.setAttribute('aria-label', 'Copy OTP ' + hit.code);
-  btn.addEventListener('click', (e) => { e.stopPropagation(); copyOtp(hit.code); });
-  chip.append(btn);
-  container.append(chip);
-  if (after) container.append(document.createTextNode(after));
+  let cursor = 0;
+  for (const hit of hits) {
+    if (hit.start > cursor) container.append(document.createTextNode(text.slice(cursor, hit.start)));
+    const chip = el('span', 'otp-chip');
+    chip.append(el('span', 'otp-code', hit.code));
+    const btn = el('button', 'otp-copy', '📋');
+    btn.type = 'button';
+    btn.title = 'Copy code';
+    btn.setAttribute('aria-label', 'Copy code ' + hit.code);
+    btn.addEventListener('click', (e) => { e.stopPropagation(); copyCode(hit.code); });
+    chip.append(btn);
+    container.append(chip);
+    cursor = hit.end;
+  }
+  if (cursor < text.length) container.append(document.createTextNode(text.slice(cursor)));
 }
 
 let otpToastTimer = null;
@@ -164,12 +166,12 @@ function showToast(message) {
   otpToastTimer = setTimeout(() => { t.hidden = true; }, 2500);
 }
 
-async function copyOtp(code) {
+async function copyCode(code) {
   try {
     await window.kavach.copyText(code);
-    showToast('✓ OTP ' + code + ' copied');
+    showToast('✓ Copied ' + code);
   } catch {
-    showToast('Could not copy OTP');
+    showToast('Could not copy');
   }
 }
 
