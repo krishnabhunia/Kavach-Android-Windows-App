@@ -6,6 +6,8 @@ Usage: make_update_feed.py <version> <dir> <owner/repo>
 <dir> must hold the release files, named as published:
   KavachKid_<v>.apk  KavachFamily_<v>.apk  KavachDesktop_Setup_<v>.exe  KavachDesktop_<v>.exe
 Every entry gets its download URL in <owner/repo>'s release claude-v<v> and its SHA-256.
+<owner/repo> is the Kavach repo itself (public); it is written in lower case, the
+form the apps compare against.
 """
 import datetime
 import hashlib
@@ -30,7 +32,9 @@ def main(argv):
     if not re.fullmatch(r"\d+\.\d+(\.\d+)?", version):
         sys.exit(f"bad version {version!r}")
     tag = f"claude-v{version}"
-    base = f"https://github.com/{repo}/releases/download/{tag}/"
+    if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo):
+        sys.exit(f"bad repo {repo!r}")
+    base = f"https://github.com/{repo.lower()}/releases/download/{tag}/"
 
     def entry(name):
         path = os.path.join(folder, name)

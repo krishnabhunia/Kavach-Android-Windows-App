@@ -65,12 +65,14 @@ test('release date format and mailto', () => {
 });
 
 test('releases list: claude-v tags only, newest first, drafts skipped', () => {
+  // Since 1.19.1 a release counts only when it carries its own latest.json (see update.test.js).
+  const assets = [{ name: 'latest.json' }];
   const list = u.parseReleases([
-    { tag_name: 'claude-v1.10.0', published_at: '2026-12-11T10:00:00Z' },
-    { tag_name: 'claude-v1.11.0', published_at: '2026-12-12T10:00:00Z' },
-    { tag_name: 'claude-v1.9.0', draft: true },
-    { tag_name: 'v2.0.0' },
-    { tag_name: 'claude-v1.10.1' }
+    { tag_name: 'claude-v1.10.0', published_at: '2026-12-11T10:00:00Z', assets },
+    { tag_name: 'claude-v1.11.0', published_at: '2026-12-12T10:00:00Z', assets },
+    { tag_name: 'claude-v1.9.0', draft: true, assets },
+    { tag_name: 'v2.0.0', assets },
+    { tag_name: 'claude-v1.10.1', assets }
   ]);
   assert.deepEqual(list.map((r) => r.version), ['1.11.0', '1.10.1', '1.10.0']);
   assert.deepEqual(u.parseReleases({}), []);
