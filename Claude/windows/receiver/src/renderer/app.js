@@ -39,6 +39,7 @@ import {
 } from 'firebase/firestore';
 import { MERGE_COLLECTIONS, planMerges, sameRecord } from '../shared/merge.js';
 import { detectCodes } from '../shared/otp.js';
+import { groupByDay } from '../shared/daygroups.js';
 import {
   generatePairingCode,
   smsDirection,
@@ -104,6 +105,10 @@ const state = {
   locateRequestedAt: null,
   locateGen: 0,
   smsMessages: [],      // latest SMS snapshot, newest first
+  calls: [],            // latest calls snapshot, newest first
+  callsQuery: '',       // Calls search text
+  smsQuery: '',         // SMS search text (both views)
+  openGroups: { calls: new Map(), smsAll: new Map(), threads: new Map() }, // bucket -> open?
   smsMode: 'threads',   // 'threads' (Conversations) or 'all'
   openThread: null,     // key of the conversation shown on the right
   convoScrollPending: false, // scroll to the newest message once the SMS tab is visible
@@ -122,6 +127,48 @@ function el(tag, className, text) {
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+// ---------- day-group helpers (Calls & SMS) ----------
+
+// A day group is open when the user opened it, or by default only for "Today".
+function isGroupOpen(which, bucket) {
+  const map = state.openGroups[which];
+  return map.has(bucket) ? map.get(bucket) : bucket === 'Today';
+}
+
+function toggleGroup(which, bucket, rerender) {
+  const map = state.openGroups[which];
+  map.set(bucket, !isGroupOpen(which, bucket));
+  rerender();
+}
+
+function groupHeader(which, bucket, count, rerender, { cell } = {}) {
+  const open = isGroupOpen(which, bucket);
+  const label = (open ? '▾ ' : '▸ ') + bucket + ' (' + count + ')';
+  const activate = () => toggleGroup(which, bucket, rerender);
+  const onKey = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); } };
+  // The focusable, keyboard-operable element (td for the table, li for lists).
+  const focusTarget = cell ? el('td', 'grp-cell', label) : el('li', 'grp-row', label);
+  focusTarget.tabIndex = 0;
+  focusTarget.setAttribute('role', 'button');
+  focusTarget.setAttribute('aria-expanded', String(open));
+  focusTarget.addEventListener('click', activate);
+  focusTarget.addEventListener('keydown', onKey);
+  if (cell) {
+    focusTarget.colSpan = cell;
+    const tr = el('tr', 'grp-row');
+    tr.append(focusTarget);
+    return tr;
+  }
+  return focusTarget;
+}
+
+function matchesQuery(q, ...fields) {
+  if (!q) return true;
+  const needle = q.trim().toLowerCase();
+  if (!needle) return true;
+  return fields.some((f) => String(f || '').toLowerCase().includes(needle));
 }
 
 function show(id, visible) {
@@ -429,6 +476,8 @@ function wireUi() {
   $('locateButton').addEventListener('click', locateNow);
   $('smsModeThreads').addEventListener('click', () => setSmsMode('threads'));
   $('smsModeAll').addEventListener('click', () => setSmsMode('all'));
+  $('smsSearch').addEventListener('input', (e) => { state.smsQuery = e.target.value; renderSmsViews(); });
+  $('callsSearch').addEventListener('input', (e) => { state.callsQuery = e.target.value; renderCallsView(); });
   $('convoBody').addEventListener('scroll', () => {
     if (!$('panel-sms').hidden) state.convoAtBottom = isConvoAtBottom();
   });
@@ -858,6 +907,7 @@ function clearFeeds() {
   $('convoBody').replaceChildren();
   $('convoHead').textContent = '';
   state.smsMessages = [];
+  state.calls = [];
   state.openThread = null;
   delete $('convoBody').dataset.key;
   show('smsThreadsView', false);
@@ -930,40 +980,54 @@ function renderSmsViews() {
 }
 
 function renderFlatSms() {
-  const items = state.smsMessages.map((m) => {
-    const li = el('li');
-    const head = el('div', 'head');
-    head.append(
-      el('span', 'dir ' + (m.type === 'out' ? 'out' : 'in'), smsDirection(m.type)),
-      el('span', 'addr', counterpart(m.address)),
-      el('span', 'time', formatTime(m.ts))
-    );
-    const bodyDiv = el('div', 'body');
-    renderMessageBody(bodyDiv, m.body);
-    li.append(head, bodyDiv);
-    return li;
-  });
+  const filtered = state.smsMessages.filter((m) => matchesQuery(state.smsQuery, m.address, m.body));
+  const groups = groupByDay(filtered, (m) => m.ts);
+  const items = [];
+  for (const g of groups) {
+    items.push(groupHeader('smsAll', g.bucket, g.items.length, renderFlatSms));
+    if (!isGroupOpen('smsAll', g.bucket)) continue;
+    for (const m of g.items) {
+      const li = el('li');
+      const head = el('div', 'head');
+      head.append(
+        el('span', 'dir ' + (m.type === 'out' ? 'out' : 'in'), smsDirection(m.type)),
+        el('span', 'addr', counterpart(m.address)),
+        el('span', 'time', formatTime(m.ts))
+      );
+      const bodyDiv = el('div', 'body');
+      renderMessageBody(bodyDiv, m.body);
+      li.append(head, bodyDiv);
+      items.push(li);
+    }
+  }
   $('smsList').replaceChildren(...items);
 }
 
 function renderThreads() {
-  const threads = groupThreads(state.smsMessages);
+  const all = groupThreads(state.smsMessages);
+  const threads = all.filter((t) => matchesQuery(state.smsQuery, t.address, ...t.messages.map((m) => m.body)));
   if (!threads.some((t) => t.key === state.openThread)) {
     state.openThread = threads.length ? threads[0].key : null;
   }
-  const rows = threads.map((t) => {
-    const li = el('li', t.key === state.openThread ? 'active' : null);
-    const head = el('div', 't-head');
-    head.append(
-      el('span', 't-addr', t.address),
-      el('span', 't-count', String(t.count)),
-      el('span', 't-time', formatTime(t.lastTs))
-    );
-    li.append(head, el('div', 't-snip', threadSnippet(t.last)));
-    li.title = t.address;
-    li.addEventListener('click', () => { state.openThread = t.key; renderThreads(); });
-    return li;
-  });
+  const groups = groupByDay(threads, (t) => t.lastTs);
+  const rows = [];
+  for (const g of groups) {
+    rows.push(groupHeader('threads', g.bucket, g.items.length, renderThreads));
+    if (!isGroupOpen('threads', g.bucket)) continue;
+    for (const t of g.items) {
+      const li = el('li', t.key === state.openThread ? 'active' : null);
+      const head = el('div', 't-head');
+      head.append(
+        el('span', 't-addr', t.address),
+        el('span', 't-count', String(t.count)),
+        el('span', 't-time', formatTime(t.lastTs))
+      );
+      li.append(head, el('div', 't-snip', threadSnippet(t.last)));
+      li.title = t.address;
+      li.addEventListener('click', () => { state.openThread = t.key; renderThreads(); });
+      rows.push(li);
+    }
+  }
   $('threadList').replaceChildren(...rows);
   renderConversation(threads.find((t) => t.key === state.openThread) || null);
 }
@@ -1010,22 +1074,37 @@ function isConvoAtBottom() {
 }
 
 function renderCalls(snap) {
-  const rows = snap.docs.map((d, i) => {
+  state.calls = snap.docs.map((d) => {
     const c = d.data();
-    const tr = el('tr');
-    const type = el('td', c.type === 'missed' ? 'missed' : null, callLabel(c.type));
-    tr.append(
-      el('td', 'slim', String(i + 1)),
-      type,
-      el('td', null, counterpart(c.number)),
-      el('td', null, callDuration(c.duration)),
-      el('td', null, formatTime(tsMillis(c.ts)))
-    );
-    return tr;
+    return { type: c.type || '', number: c.number || '', duration: c.duration, ts: tsMillis(c.ts) };
   });
+  renderCallsView();
+}
+
+function renderCallsView() {
+  const all = state.calls;
+  const filtered = all.filter((c) => matchesQuery(state.callsQuery, c.number, callLabel(c.type)));
+  const groups = groupByDay(filtered, (c) => c.ts);
+  const rows = [];
+  for (const g of groups) {
+    rows.push(groupHeader('calls', g.bucket, g.items.length, renderCallsView, { cell: 5 }));
+    if (!isGroupOpen('calls', g.bucket)) continue;
+    g.items.forEach((c, i) => {
+      const tr = el('tr');
+      tr.append(
+        el('td', 'slim', String(i + 1)),
+        el('td', c.type === 'missed' ? 'missed' : null, callLabel(c.type)),
+        el('td', null, counterpart(c.number)),
+        el('td', null, callDuration(c.duration)),
+        el('td', null, formatTime(c.ts))
+      );
+      rows.push(tr);
+    });
+  }
   $('callsBody').replaceChildren(...rows);
-  show('callsTable', rows.length > 0);
-  $('callsEmpty').textContent = rows.length ? '' : 'No calls yet. Calls on the child\'s phone appear here.';
+  show('callsTable', all.length > 0);
+  if (!all.length) $('callsEmpty').textContent = 'No calls yet. Calls on the child\'s phone appear here.';
+  else $('callsEmpty').textContent = filtered.length ? '' : 'No calls match your search.';
 }
 
 // ---------- location + Locate now ----------

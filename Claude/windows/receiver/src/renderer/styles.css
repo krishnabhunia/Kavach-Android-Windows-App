@@ -214,3 +214,40 @@ button.danger { background: var(--error); border-color: var(--error); color: #ff
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
   z-index: 1000;
 }
+
+/* --- day groups + search (Calls & SMS) --- */
+.grp-row {
+  cursor: pointer;
+  user-select: none;
+  font-weight: 700;
+  color: var(--blue);
+  background: #eef3fb;
+}
+li.grp-row {
+  list-style: none;
+  padding: 5px 10px;
+  font-size: 12.5px;
+  border-bottom: 1px solid #e3e8f1;
+}
+li.grp-row:hover { background: #e3ecfa; }
+td.grp-cell {
+  padding: 5px 9px;
+  font-size: 12.5px;
+  background: #eef3fb;
+}
+tr.grp-row:hover td.grp-cell { background: #e3ecfa; }
+.calls-bar {
+  padding: 8px 10px 0;
+}
+.search-box {
+  margin-left: auto;
+  min-width: 190px;
+  border: 1px solid #c3cde3;
+  border-radius: 6px;
+  padding: 5px 9px;
+  font-size: 13px;
+  background: #fbfcfe;
+  color: var(--ink);
+}
+.calls-bar .search-box { margin-left: 0; width: 240px; max-width: 100%; }
+.search-box:focus { outline: 2px solid var(--blue); outline-offset: -1px; }

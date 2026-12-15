@@ -64,6 +64,7 @@
           <button id="smsModeThreads" class="seg-btn active">Conversations</button>
           <button id="smsModeAll" class="seg-btn">All messages</button>
         </div>
+        <input id="smsSearch" class="search-box" type="search" placeholder="Search name, number or text" aria-label="Search SMS">
       </div>
       <div id="smsEmpty" class="muted pad"></div>
       <div id="smsThreadsView" class="threads">
@@ -77,6 +78,9 @@
     </section>
 
     <section id="panel-calls" class="panel" hidden>
+      <div class="calls-bar">
+        <input id="callsSearch" class="search-box" type="search" placeholder="Search number" aria-label="Search calls">
+      </div>
       <div id="callsEmpty" class="muted pad"></div>
       <table id="callsTable" class="calls">
         <thead><tr><th class="slim">SrNo.</th><th>Type</th><th>Number</th><th>Duration</th><th>Time</th></tr></thead>
