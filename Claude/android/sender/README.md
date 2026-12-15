@@ -42,6 +42,6 @@ Kavach Kid stops uploading and shows "Not paired".
 ## Updates (1.10.0)
 
 Settings has an **Updates** section: "Check for updates daily" (on by default) and a
-"Check for updates" / "Update to x.y.z" button. The APK comes from the public `kavach-releases`
-repo, is SHA-256 checked, and is installed through Android's installer (allow "Install unknown
+"Check for updates" / "Update to x.y.z" button. The APK comes from this repo's own GitHub
+Releases (since 1.19.1), is SHA-256 checked, and is installed through Android's installer (allow "Install unknown
 apps" for Kavach Kid the first time). In the no-notification sync mode the daily check stays silent.

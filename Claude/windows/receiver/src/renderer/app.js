@@ -288,7 +288,7 @@ function storeSet(key, value) {
 
 // ---------- updates ----------
 
-// Checks the public kavach-releases feed at start-up and every 6 hours. The
+// Checks the update feed (the Kavach repo's GitHub Releases) at start-up and every 6 hours. The
 // top-right "Update to x.y.z" button appears only when a newer version exists.
 function setupUpdates() {
   if (!window.kavach.checkUpdate) return;

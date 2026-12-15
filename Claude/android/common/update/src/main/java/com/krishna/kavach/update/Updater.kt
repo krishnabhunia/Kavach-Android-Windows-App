@@ -24,7 +24,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * App updates from the public kavach-releases repo: check now, a daily
+ * App updates from the Kavach repo's own GitHub Releases: check now, a daily
  * background check, and install through Android's own package installer.
  * [appKey] is the app's name in latest.json ("KavachKid" / "KavachFamily").
  */
@@ -139,7 +139,9 @@ object Updater {
         val app = ctx.applicationContext
         executor.execute {
             try {
-                val list = UpdateManifest.parseReleases(UpdateClient.fetchText(UpdateManifest.RELEASES_API, userAgent(app, appKey)))
+                val list = UpdateManifest.parseReleases(
+                    UpdateClient.fetchText(UpdateManifest.RELEASES_API, userAgent(app, appKey), UpdateManifest.MAX_LIST_BYTES)
+                )
                 main.post { done(list, if (list.isEmpty()) "No versions published yet." else null) }
             } catch (e: Exception) {
                 Log.e(TAG, "Listing versions failed", e)

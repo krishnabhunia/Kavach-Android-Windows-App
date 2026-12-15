@@ -18,6 +18,14 @@ name: Claude Kavach - build and release
 # A push to main produces the release and publishes GitHub Release claude-v<version>,
 # but only when every APK is release-signed and has the real Firebase config.
 #
+# In-app updates: this repo is public, so the apps download straight from its
+# Releases. Each release claude-v<version> carries the zip, the four app files
+# and latest.json; the newest latest.json is also copied to the fixed release
+# "claude-feed", the one address every app's "Check for updates" reads. The
+# release job ends by reading that feed and its files without signing in and
+# fails if it cannot - a release the apps cannot see never stays green.
+# (No second repo and no extra token: the job's own GITHUB_TOKEN publishes it.)
+#
 # Secrets (Settings -> Secrets and variables -> Actions):
 #   GOOGLE_SERVICES_JSON       the real google-services.json (both Android apps)
 #   KAVACH_DESKTOP_CONFIG      the real Firebase web config JSON (Kavach Desktop; not a secret, safe to commit instead)
@@ -25,11 +33,6 @@ name: Claude Kavach - build and release
 #   KAVACH_KEYSTORE_PASSWORD   keystore password
 #   KAVACH_KEY_ALIAS           key alias (kavach)
 #   KAVACH_KEY_PASSWORD        key password
-#   KAVACH_RELEASES_TOKEN      fine-grained token, Contents: read and write, on the PUBLIC
-#                              repo krishnabhunia/kavach-releases. Each release is also
-#                              published there with latest.json - the feed the apps'
-#                              "Update" buttons read (this repo is private, so the apps
-#                              cannot download from it). Without it, apps see no update.
 # Without them the build still runs (debug key + placeholder config) so CI
 # stays useful, but nothing is published as a release.
 
@@ -125,6 +128,25 @@ jobs:
             grep -q 'versionName = kavachVersion' "$g" || { echo "$g must take versionName from Claude/VERSION"; exit 1; }
           done
           echo "All apps share version $V"
+
+      - name: Update feed is readable by the apps
+        run: |
+          # The feed the release job writes must pass the apps' own update code.
+          # Control: a feed that points at any other repo must be refused.
+          set -e
+          V=$(tr -d ' \r\n' < Claude/VERSION)
+          mkdir -p "$RUNNER_TEMP/feed"
+          for f in "KavachKid_$V.apk" "KavachFamily_$V.apk" "KavachDesktop_Setup_$V.exe" "KavachDesktop_$V.exe"; do
+            echo "$f" > "$RUNNER_TEMP/feed/$f"
+          done
+          python3 Claude/scripts/make_update_feed.py "$V" "$RUNNER_TEMP/feed" "${{ github.repository }}" > /dev/null
+          node Claude/scripts/check_update_feed.js "$RUNNER_TEMP/feed/latest.json" "$V"
+          python3 Claude/scripts/make_update_feed.py "$V" "$RUNNER_TEMP/feed" "someone-else/another-repo" > /dev/null
+          if node Claude/scripts/check_update_feed.js "$RUNNER_TEMP/feed/latest.json" "$V"; then
+            echo "::error::A feed pointing at another repo was accepted"; exit 1
+          fi
+          echo "A feed pointing at another repo is refused, as it must be."
+          bash -n Claude/scripts/publish_release.sh
 
   firestore-rules:
     runs-on: ubuntu-latest
@@ -424,30 +446,23 @@ jobs:
       - name: Release gate
         id: gate
         run: |
-          # ready  : the build may be released at all (release-signed, real Firebase config)
-          # go     : this repo's release does not exist yet
-          # The public update feed has its own check below, so a re-run can still
-          # publish it after the private release already exists.
+          # ready : the build may be released at all (release-signed, real Firebase config).
+          # Whether the release already exists is decided by publish_release.sh, which
+          # also republishes and re-checks the update feed on a re-run.
           if [ "${{ needs.package.outputs.ready }}" != "true" ]; then
             echo "::warning::Release claude-v${{ needs.version.outputs.base }} not published: APKs are not release-signed with the real Firebase config yet."
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "go=false" >> "$GITHUB_OUTPUT"
-          elif gh release view "claude-v${{ needs.version.outputs.base }}" -R "${{ github.repository }}" >/dev/null 2>&1; then
-            echo "::notice::Release claude-v${{ needs.version.outputs.base }} already exists here. Bump Claude/VERSION to publish a new one."
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-            echo "go=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
-            echo "go=true" >> "$GITHUB_OUTPUT"
           fi
-        env:
-          GH_TOKEN: ${{ github.token }}
 
-      - name: Check out (update-feed script)
+      - name: Check out (release scripts and the apps' update code)
         if: steps.gate.outputs.ready == 'true'
         uses: actions/checkout@v7
         with:
-          sparse-checkout: Claude/scripts
+          sparse-checkout: |
+            Claude/scripts
+            Claude/windows/receiver/src/shared
           path: src
 
       - name: Download bundle
@@ -457,59 +472,10 @@ jobs:
           name: Kavach_Claude_${{ needs.version.outputs.name }}
           path: bundle
 
-      - name: Publish GitHub Release
-        if: steps.gate.outputs.go == 'true'
+      - name: Publish GitHub Release and the update feed, then verify them
+        if: steps.gate.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          V="${{ needs.version.outputs.base }}"
-          (cd bundle && zip -r "../Kavach_Claude_${V}.zip" .)
-          {
-            echo "Claude Kavach ${V}"
-            echo ""
-            echo "| Folder | File |"
-            echo "|---|---|"
-            (cd bundle && find . -type f | sort | sed -E 's#^\./([^/]+)/(.*)$#| \1 | \2 |#')
-          } > notes.md
-          gh release create "claude-v${V}" "Kavach_Claude_${V}.zip" -R "${{ github.repository }}" \
-            --target "${{ github.sha }}" --title "Claude Kavach ${V}" --notes-file notes.md
-
-      - name: Publish update feed to kavach-releases
-        if: steps.gate.outputs.ready == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.KAVACH_RELEASES_TOKEN }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::warning::KAVACH_RELEASES_TOKEN is not set: claude-v${{ needs.version.outputs.base }} was not published to kavach-releases, so the apps' Update buttons will not see it."
-            exit 0
-          fi
-          V="${{ needs.version.outputs.base }}"
-          PUB=krishnabhunia/kavach-releases
-          # The public releases repo is optional (it powers in-app updates). If it
-          # doesn't exist yet, skip publishing with a warning rather than failing
-          # the whole release — the apps still build and the main-repo release is
-          # already created above.
-          if ! gh repo view "$PUB" >/dev/null 2>&1; then
-            echo "::warning::$PUB does not exist yet, so claude-v${V} was not published there and the apps' Update buttons won't see it. Create the public repo $PUB (keep KAVACH_RELEASES_TOKEN with repo scope) to enable in-app updates."
-            exit 0
-          fi
-          if gh release view "claude-v${V}" -R "$PUB" >/dev/null 2>&1; then
-            echo "::notice::claude-v${V} already in $PUB"; exit 0
-          fi
-          mkdir pub
-          cp "bundle/Android/KavachKid_${V}.apk" "bundle/Android/KavachFamily_${V}.apk" pub/
-          cp "bundle/portable/KavachDesktop_${V}.exe" "pub/KavachDesktop_${V}.exe"
-          cp "bundle/windows-x64/KavachDesktop_${V}.exe" "pub/KavachDesktop_Setup_${V}.exe"
-          python3 src/Claude/scripts/make_update_feed.py "$V" pub "$PUB"
-          {
-            echo "Kavach ${V} - every app shares this version."
-            echo ""
-            echo "| SrNo. | File | For |"
-            echo "|---|---|---|"
-            echo "| 1 | KavachKid_${V}.apk | Child phone |"
-            echo "| 2 | KavachFamily_${V}.apk | Parent phone |"
-            echo "| 3 | KavachDesktop_Setup_${V}.exe | Parent PC, 64-bit installer |"
-            echo "| 4 | KavachDesktop_${V}.exe | Parent PC, portable |"
-            echo "| 5 | latest.json | Update feed read by the apps |"
-          } > pub-notes.md
-          gh release create "claude-v${V}" pub/* -R "$PUB" --title "Kavach ${V}" --notes-file pub-notes.md --latest
+          bash src/Claude/scripts/publish_release.sh "${{ needs.version.outputs.base }}" \
+            "${{ github.repository }}" "${{ github.sha }}" bundle
