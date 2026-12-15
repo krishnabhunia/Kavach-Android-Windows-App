@@ -102,7 +102,7 @@ const state = {
   activeCode: null,
   pairedCountAtCode: 0,
   unsub: { devices: null, sms: null, calls: null, locations: null, command: null, track: null },
-  track: { cmdId: null, status: null, durationMin: 60 },
+  track: { cmdId: null, status: null, durationMin: 60, seen: new Set() },
   map: null,
   mapLayer: null,
   lastLatestKey: null,
@@ -939,7 +939,7 @@ function clearFeeds() {
   $('locateStatus').textContent = '';
   $('distanceReadout').textContent = '';
   stop('track');
-  state.track = { cmdId: null, status: null, durationMin: state.track.durationMin };
+  state.track = { cmdId: null, status: null, durationMin: state.track.durationMin, seen: new Set() };
   updateTrackStatus();
   state.locateRequestedAt = null;
   state.lastLatestKey = null;
@@ -987,6 +987,26 @@ function selectChild(childId) {
     },
     () => {}
   );
+
+  resumeTrack(childId); // re-bind any track already running for this child
+}
+
+// If this child has a track still pending/running (e.g. started earlier or from
+// another window), re-bind to it so the UI shows Stop, not Start.
+async function resumeTrack(childId) {
+  try {
+    const snap = await getDocsFromServer(query(
+      collection(state.db, 'devices', childId, 'commands'),
+      orderBy('requestedAt', 'desc'), limit(10)
+    ));
+    if (childId !== state.childId || trackActive(state.track.status)) return;
+    const d = snap.docs.find((x) => x.get('type') === 'track' && trackActive(x.get('status')));
+    if (!d) return;
+    state.track = { cmdId: d.id, status: d.get('status') || 'running', durationMin: d.get('durationMin') || 60, seen: new Set() };
+    accumulateTrackPoints();
+    updateTrackStatus();
+    watchTrack(childId, d.id);
+  } catch (e) { /* no requestedAt index / offline — tracking still works, just no auto-rebind */ }
 }
 
 // Build a normalised-number -> name map from the uploaded contacts doc.
@@ -1200,6 +1220,7 @@ function renderLocations(snap) {
     }
   }
   renderDistance(fixes);
+  accumulateTrackPoints();
   if (state.track.status) updateTrackStatus(); // refresh the live point count
   if (!state.map) return; // drawn when the Location tab is first opened
   state.mapLayer.clearLayers();
@@ -1285,11 +1306,15 @@ function renderLocateHint() {
 
 // ---------- continuous tracking ----------
 
+// Accumulate distinct fix ids for the active track across snapshots, so the
+// count is not capped by the map feed's limit(LOCATION_LIMIT).
+function accumulateTrackPoints() {
+  if (!state.track.cmdId || !lastLocationSnap) return;
+  lastLocationSnap.docs.forEach((d) => { if (d.get('cmdId') === state.track.cmdId) state.track.seen.add(d.id); });
+}
+
 function trackPointCount() {
-  if (!state.track.cmdId || !lastLocationSnap) return 0;
-  let n = 0;
-  lastLocationSnap.docs.forEach((d) => { if (d.get('cmdId') === state.track.cmdId) n++; });
-  return n;
+  return state.track.seen ? state.track.seen.size : 0;
 }
 
 function updateTrackStatus() {
@@ -1320,7 +1345,7 @@ async function startTrack() {
       requestedAt: serverTimestamp()
     });
     if (childId !== state.childId) return; // parent switched child meanwhile
-    state.track = { cmdId: ref.id, status: 'pending', durationMin };
+    state.track = { cmdId: ref.id, status: 'pending', durationMin, seen: new Set() };
     updateTrackStatus();
     watchTrack(childId, ref.id);
   } catch (e) {

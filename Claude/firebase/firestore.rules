@@ -130,7 +130,12 @@ service cloud.firestore {
       match /commands/{cmdId} {
         allow read: if isOwner(childId) || isDevice(childId);
         allow create: if isOwner(childId);
-        allow update: if isDevice(childId);
+        // The child answers commands; the parent may only flip status to "stop"
+        // (to end a running track) and change nothing else.
+        allow update: if isDevice(childId)
+          || (isOwner(childId)
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+              && request.resource.data.status == 'stop');
         // The owning parent may delete requests when it removes the phone.
         allow delete: if isOwner(childId);
       }

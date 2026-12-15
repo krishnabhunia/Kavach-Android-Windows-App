@@ -31,6 +31,8 @@ object TrackResponder {
 
     @Volatile private var activeCmd: String? = null
     private var tick: Runnable? = null
+    /** cmdIds reserved before their async read, so two deliveries can't both start one. */
+    private val starting = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     private fun db() = FirebaseFirestore.getInstance()
     private fun commands(uid: String) = db().collection("devices").document(uid).collection("commands")
@@ -39,20 +41,24 @@ object TrackResponder {
     /** Begin a fresh pending track; supersedes any track already in flight. */
     fun start(context: Context, uid: String, cmdId: String) {
         if (cmdId == activeCmd) return
+        // Reserve synchronously: if the real-time listener and checkOnce() both
+        // deliver this pending command, only the first reservation proceeds.
+        if (!starting.add(cmdId)) return
         val app = context.applicationContext
         commands(uid).document(cmdId).get().addOnSuccessListener { doc ->
-            if (doc.getString("status") != "pending") return@addOnSuccessListener
+            if (doc.getString("status") != "pending" || cmdId == activeCmd) { starting.remove(cmdId); return@addOnSuccessListener }
             val durationMin = TrackPlan.clampDurationMin((doc.getLong("durationMin") ?: 60L).toInt())
             val intervalSec = TrackPlan.clampIntervalSec((doc.getLong("intervalSec") ?: TrackPlan.DEFAULT_INTERVAL_SEC.toLong()).toInt())
             cancelActive(uid)
             activeCmd = cmdId
+            starting.remove(cmdId)
             val startedAt = System.currentTimeMillis()
             commands(uid).document(cmdId).set(
                 mapOf("status" to "running", "startedAt" to FieldValue.serverTimestamp()),
                 SetOptions.merge()
             )
             loop(app, uid, cmdId, durationMin, intervalSec, startedAt)
-        }.addOnFailureListener { e -> Log.e(TAG, "Reading track command failed", e) }
+        }.addOnFailureListener { e -> Log.e(TAG, "Reading track command failed", e); starting.remove(cmdId) }
     }
 
     private fun loop(app: Context, uid: String, cmdId: String, durationMin: Int, intervalSec: Int, startedAt: Long) {
