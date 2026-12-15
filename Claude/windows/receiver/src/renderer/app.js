@@ -41,6 +41,7 @@ import { MERGE_COLLECTIONS, planMerges, sameRecord } from '../shared/merge.js';
 import { detectCodes } from '../shared/otp.js';
 import { groupByDay } from '../shared/daygroups.js';
 import { normalizeNumber } from '../shared/phone.js';
+import { haversineMeters, pathMeters, formatDistance } from '../shared/geo.js';
 import {
   generatePairingCode,
   smsDirection,
@@ -108,6 +109,7 @@ const state = {
   smsMessages: [],      // latest SMS snapshot, newest first
   calls: [],            // latest calls snapshot, newest first
   contacts: new Map(),  // normalised number -> contact name (from the child's phone)
+  showDistance: true,   // Location: show the distance-from-previous + path total
   callsQuery: '',       // Calls search text
   smsQuery: '',         // SMS search text (both views)
   openGroups: { calls: new Map(), smsAll: new Map(), threads: new Map() }, // bucket -> open?
@@ -476,6 +478,10 @@ function wireUi() {
   $('removeConfirm').addEventListener('click', confirmRemove);
   $('deviceSelect').addEventListener('change', (e) => selectChild(e.target.value));
   $('locateButton').addEventListener('click', locateNow);
+  $('distanceToggle').addEventListener('change', (e) => {
+    state.showDistance = e.target.checked;
+    if (lastLocationSnap) renderLocations(lastLocationSnap);
+  });
   $('smsModeThreads').addEventListener('click', () => setSmsMode('threads'));
   $('smsModeAll').addEventListener('click', () => setSmsMode('all'));
   $('smsSearch').addEventListener('input', (e) => { state.smsQuery = e.target.value; renderSmsViews(); });
@@ -920,6 +926,7 @@ function clearFeeds() {
   $('callsEmpty').textContent = '';
   $('lastFix').textContent = '';
   $('locateStatus').textContent = '';
+  $('distanceReadout').textContent = '';
   state.locateRequestedAt = null;
   state.lastLatestKey = null;
   lastLocationSnap = null;
@@ -1178,8 +1185,14 @@ function renderLocations(snap) {
       state.locateRequestedAt = null;
     }
   }
+  renderDistance(fixes);
   if (!state.map) return; // drawn when the Location tab is first opened
   state.mapLayer.clearLayers();
+  // Path: join the points in time order (oldest -> newest).
+  const ordered = fixes.slice().reverse().map((f) => [f.lat, f.lng]);
+  if (ordered.length >= 2) {
+    L.polyline(ordered, { color: '#C00000', weight: 2, opacity: 0.55, dashArray: '4 4' }).addTo(state.mapLayer);
+  }
   fixes.slice(1).reverse().forEach((f) => {
     L.circleMarker([f.lat, f.lng], { radius: 5, color: '#1A3E8C', weight: 1, fillOpacity: 0.5 })
       .bindTooltip(formatTime(tsMillis(f.ts)))
@@ -1199,6 +1212,19 @@ function renderLocations(snap) {
       state.map.setView([f.lat, f.lng], Math.max(state.map.getZoom(), 15));
     }
   }
+}
+
+// Distance from the previous point + total length of the trace shown.
+// Dynamic: renderLocations re-runs on every new fix, so this updates live.
+function renderDistance(fixes) {
+  const node = $('distanceReadout');
+  if (!node) return;
+  if (!state.showDistance || !fixes || fixes.length < 2) { node.textContent = ''; return; }
+  const latest = fixes[0];
+  const prev = fixes[1];
+  const step = haversineMeters({ lat: prev.lat, lng: prev.lng }, { lat: latest.lat, lng: latest.lng });
+  const total = pathMeters(fixes.slice().reverse().map((f) => ({ lat: f.lat, lng: f.lng })));
+  node.textContent = '📍 ' + formatDistance(step) + ' from the previous point · path ' + formatDistance(total);
 }
 
 async function locateNow() {
