@@ -119,6 +119,7 @@ class SettingsActivity : AppCompatActivity() {
         when (key) {
             Permissions.SMS -> askPermissions.launch(arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS))
             Permissions.CALLS -> askPermissions.launch(arrayOf(Manifest.permission.READ_CALL_LOG, Manifest.permission.READ_PHONE_STATE))
+            Permissions.CONTACTS -> askPermissions.launch(arrayOf(Manifest.permission.READ_CONTACTS))
             Permissions.LOCATION ->
                 if (!Permissions.foregroundLocation(this)) {
                     askPermissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))

@@ -40,6 +40,7 @@ import {
 import { MERGE_COLLECTIONS, planMerges, sameRecord } from '../shared/merge.js';
 import { detectCodes } from '../shared/otp.js';
 import { groupByDay } from '../shared/daygroups.js';
+import { normalizeNumber } from '../shared/phone.js';
 import {
   generatePairingCode,
   smsDirection,
@@ -106,6 +107,7 @@ const state = {
   locateGen: 0,
   smsMessages: [],      // latest SMS snapshot, newest first
   calls: [],            // latest calls snapshot, newest first
+  contacts: new Map(),  // normalised number -> contact name (from the child's phone)
   callsQuery: '',       // Calls search text
   smsQuery: '',         // SMS search text (both views)
   openGroups: { calls: new Map(), smsAll: new Map(), threads: new Map() }, // bucket -> open?
@@ -908,6 +910,7 @@ function clearFeeds() {
   $('convoHead').textContent = '';
   state.smsMessages = [];
   state.calls = [];
+  state.contacts = new Map();
   state.openThread = null;
   delete $('convoBody').dataset.key;
   show('smsThreadsView', false);
@@ -927,7 +930,7 @@ function selectChild(childId) {
   if (!childId || (childId === state.childId && state.unsub.sms)) return;
   state.childId = childId;
   state.locateGen++; // any in-flight Locate for the previous child is ignored
-  ['sms', 'calls', 'locations', 'command'].forEach(stop);
+  ['sms', 'calls', 'locations', 'command', 'contacts'].forEach(stop);
   clearFeeds();
   renderDeviceInfo();
 
@@ -951,6 +954,36 @@ function selectChild(childId) {
     renderLocations,
     (e) => showError(describe('Loading locations', e))
   );
+
+  // Contact names uploaded by the child's phone (optional — ignore errors).
+  state.unsub.contacts = onSnapshot(
+    doc(state.db, ...base, 'contacts', 'book'),
+    (snap) => {
+      const data = snap.exists() ? snap.data() : null;
+      state.contacts = toContactMap(data && data.names);
+      renderCallsView();
+      renderSmsViews();
+    },
+    () => {}
+  );
+}
+
+// Build a normalised-number -> name map from the uploaded contacts doc.
+function toContactMap(names) {
+  const map = new Map();
+  if (names && typeof names === 'object') {
+    for (const [k, v] of Object.entries(names)) {
+      const key = normalizeNumber(k);
+      if (key && v) map.set(key, String(v));
+    }
+  }
+  return map;
+}
+
+// Contact name for a number, or null when there is no match.
+function nameFor(number) {
+  const key = normalizeNumber(number);
+  return (key && state.contacts.get(key)) || null;
 }
 
 function renderSms(snap) {
@@ -980,20 +1013,20 @@ function renderSmsViews() {
 }
 
 function renderFlatSms() {
-  const filtered = state.smsMessages.filter((m) => matchesQuery(state.smsQuery, m.address, m.body));
+  const filtered = state.smsMessages.filter((m) => matchesQuery(state.smsQuery, m.address, nameFor(m.address), m.body));
   const groups = groupByDay(filtered, (m) => m.ts);
   const items = [];
   for (const g of groups) {
     items.push(groupHeader('smsAll', g.bucket, g.items.length, renderFlatSms));
     if (!isGroupOpen('smsAll', g.bucket)) continue;
     for (const m of g.items) {
+      const nm = nameFor(m.address);
       const li = el('li');
       const head = el('div', 'head');
-      head.append(
-        el('span', 'dir ' + (m.type === 'out' ? 'out' : 'in'), smsDirection(m.type)),
-        el('span', 'addr', counterpart(m.address)),
-        el('span', 'time', formatTime(m.ts))
-      );
+      head.append(el('span', 'dir ' + (m.type === 'out' ? 'out' : 'in'), smsDirection(m.type)));
+      head.append(el('span', 'addr', nm || counterpart(m.address)));
+      if (nm) head.append(el('span', 'addr-num', counterpart(m.address)));
+      head.append(el('span', 'time', formatTime(m.ts)));
       const bodyDiv = el('div', 'body');
       renderMessageBody(bodyDiv, m.body);
       li.append(head, bodyDiv);
@@ -1005,7 +1038,7 @@ function renderFlatSms() {
 
 function renderThreads() {
   const all = groupThreads(state.smsMessages);
-  const threads = all.filter((t) => matchesQuery(state.smsQuery, t.address, ...t.messages.map((m) => m.body)));
+  const threads = all.filter((t) => matchesQuery(state.smsQuery, t.address, nameFor(t.address), ...t.messages.map((m) => m.body)));
   if (!threads.some((t) => t.key === state.openThread)) {
     state.openThread = threads.length ? threads[0].key : null;
   }
@@ -1017,13 +1050,16 @@ function renderThreads() {
     for (const t of g.items) {
       const li = el('li', t.key === state.openThread ? 'active' : null);
       const head = el('div', 't-head');
+      const nm = nameFor(t.address);
       head.append(
-        el('span', 't-addr', t.address),
+        el('span', 't-addr', nm || t.address),
         el('span', 't-count', String(t.count)),
         el('span', 't-time', formatTime(t.lastTs))
       );
-      li.append(head, el('div', 't-snip', threadSnippet(t.last)));
-      li.title = t.address;
+      li.append(head);
+      if (nm) li.append(el('div', 't-num', counterpart(t.address)));
+      li.append(el('div', 't-snip', threadSnippet(t.last)));
+      li.title = nm ? nm + ' · ' + t.address : t.address;
       li.addEventListener('click', () => { state.openThread = t.key; renderThreads(); });
       rows.push(li);
     }
@@ -1047,7 +1083,9 @@ function renderConversation(thread) {
   const sameThread = body.dataset.key === thread.key;
   // A hidden tab measures 0 everywhere, so use what was measured while it was visible.
   const atBottom = $('panel-sms').hidden ? state.convoAtBottom : isConvoAtBottom();
-  $('convoHead').textContent = thread.address + ' · ' + thread.count + (thread.count === 1 ? ' message' : ' messages');
+  const cname = nameFor(thread.address);
+  const who = cname ? cname + ' · ' + counterpart(thread.address) : thread.address;
+  $('convoHead').textContent = who + ' · ' + thread.count + (thread.count === 1 ? ' message' : ' messages');
   const nodes = [];
   let lastDay = null;
   for (const m of thread.messages) {
@@ -1083,17 +1121,19 @@ function renderCalls(snap) {
 
 function renderCallsView() {
   const all = state.calls;
-  const filtered = all.filter((c) => matchesQuery(state.callsQuery, c.number, callLabel(c.type)));
+  const filtered = all.filter((c) => matchesQuery(state.callsQuery, c.number, nameFor(c.number), callLabel(c.type)));
   const groups = groupByDay(filtered, (c) => c.ts);
   const rows = [];
   for (const g of groups) {
-    rows.push(groupHeader('calls', g.bucket, g.items.length, renderCallsView, { cell: 5 }));
+    rows.push(groupHeader('calls', g.bucket, g.items.length, renderCallsView, { cell: 6 }));
     if (!isGroupOpen('calls', g.bucket)) continue;
     g.items.forEach((c, i) => {
+      const name = nameFor(c.number);
       const tr = el('tr');
       tr.append(
         el('td', 'slim', String(i + 1)),
         el('td', c.type === 'missed' ? 'missed' : null, callLabel(c.type)),
+        el('td', name ? 'contact-name' : 'muted', name || '–'),
         el('td', null, counterpart(c.number)),
         el('td', null, callDuration(c.duration)),
         el('td', null, formatTime(c.ts))

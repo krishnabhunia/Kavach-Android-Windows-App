@@ -21,6 +21,7 @@ import com.krishna.kavach.kid.R
 import com.krishna.kavach.kid.capture.BatteryReceiver
 import com.krishna.kavach.kid.location.LocateResponder
 import com.krishna.kavach.kid.data.PairState
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.ListenerRegistration
 
 /**
@@ -40,6 +41,7 @@ class SyncService : Service() {
     private var batteryReceiver: BatteryReceiver? = null
     private var locateListener: ListenerRegistration? = null
     private var pairListener: ListenerRegistration? = null
+    private var contactsUploaded = false
 
     private val syncNow = Runnable {
         try {
@@ -98,6 +100,12 @@ class SyncService : Service() {
         if (locateListener == null) locateListener = runCatching { LocateResponder.listen(this) }
             .onFailure { e -> Log.e(TAG, "Locate listener failed", e) }
             .getOrNull()
+        // Upload contacts once, after sign-in, so the parent apps can show names.
+        if (!contactsUploaded && FirebaseAuth.getInstance().currentUser != null) {
+            contactsUploaded = true
+            handler?.post { runCatching { ContactsSync.run(applicationContext) }
+                .onFailure { e -> Log.e(TAG, "Contacts sync failed", e) } }
+        }
     }
 
     /**

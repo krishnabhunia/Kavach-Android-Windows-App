@@ -19,6 +19,7 @@ object Permissions {
 
     const val SMS = "sms"
     const val CALLS = "calls"
+    const val CONTACTS = "contacts"
     const val LOCATION = "location"
     const val BATTERY = "battery"
     const val NOTIFICATIONS = "notifications"
@@ -41,6 +42,7 @@ object Permissions {
     fun check(c: Context): List<PermItem> = listOf(
         PermItem(SMS, "SMS", "", granted(c, Manifest.permission.RECEIVE_SMS) && granted(c, Manifest.permission.READ_SMS)),
         PermItem(CALLS, "Call log", "", granted(c, Manifest.permission.READ_CALL_LOG) && granted(c, Manifest.permission.READ_PHONE_STATE)),
+        PermItem(CONTACTS, "Contacts", "Lets the parent apps show names beside numbers", granted(c, Manifest.permission.READ_CONTACTS)),
         PermItem(LOCATION, "Location", "\"Allow all the time\" is needed for Locate when the screen is off",
             foregroundLocation(c) && backgroundLocation(c)),
         PermItem(BATTERY, "Battery", "Unrestricted stops Android pausing Kavach", batteryUnrestricted(c)),
