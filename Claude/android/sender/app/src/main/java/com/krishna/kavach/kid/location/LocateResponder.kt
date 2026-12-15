@@ -74,6 +74,7 @@ object LocateResponder {
     }
 
     private fun handle(app: Context, uid: String, cmdId: String, type: String?, requestedAt: Long?, onDone: () -> Unit = {}) {
+        if (type == "track") { TrackResponder.start(app, uid, cmdId); return onDone() }
         if (type != "locate" || !inFlight.add(cmdId)) return onDone()
         val finish: (Map<String, Any>) -> Unit = { fields ->
             commands(uid).document(cmdId)
