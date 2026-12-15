@@ -42,6 +42,7 @@ import { detectCodes } from '../shared/otp.js';
 import { groupByDay } from '../shared/daygroups.js';
 import { normalizeNumber } from '../shared/phone.js';
 import { haversineMeters, pathMeters, formatDistance } from '../shared/geo.js';
+import { PRESETS as TRACK_PRESETS, DEFAULT_INTERVAL_SEC, trackStatusText, isActive as trackActive } from '../shared/track.js';
 import {
   generatePairingCode,
   smsDirection,
@@ -100,7 +101,8 @@ const state = {
   childId: null,
   activeCode: null,
   pairedCountAtCode: 0,
-  unsub: { devices: null, sms: null, calls: null, locations: null, command: null },
+  unsub: { devices: null, sms: null, calls: null, locations: null, command: null, track: null },
+  track: { cmdId: null, status: null, durationMin: 60, seen: new Set() },
   map: null,
   mapLayer: null,
   lastLatestKey: null,
@@ -482,6 +484,15 @@ function wireUi() {
     state.showDistance = e.target.checked;
     if (lastLocationSnap) renderLocations(lastLocationSnap);
   });
+  const sel = $('trackDuration');
+  sel.replaceChildren(...TRACK_PRESETS.map((p) => {
+    const o = document.createElement('option');
+    o.value = String(p.min);
+    o.textContent = p.label;
+    if (p.min === 60) o.selected = true;
+    return o;
+  }));
+  $('trackButton').addEventListener('click', toggleTrack);
   $('smsModeThreads').addEventListener('click', () => setSmsMode('threads'));
   $('smsModeAll').addEventListener('click', () => setSmsMode('all'));
   $('smsSearch').addEventListener('input', (e) => { state.smsQuery = e.target.value; renderSmsViews(); });
@@ -927,6 +938,9 @@ function clearFeeds() {
   $('lastFix').textContent = '';
   $('locateStatus').textContent = '';
   $('distanceReadout').textContent = '';
+  stop('track');
+  state.track = { cmdId: null, status: null, durationMin: state.track.durationMin, seen: new Set() };
+  updateTrackStatus();
   state.locateRequestedAt = null;
   state.lastLatestKey = null;
   lastLocationSnap = null;
@@ -973,6 +987,26 @@ function selectChild(childId) {
     },
     () => {}
   );
+
+  resumeTrack(childId); // re-bind any track already running for this child
+}
+
+// If this child has a track still pending/running (e.g. started earlier or from
+// another window), re-bind to it so the UI shows Stop, not Start.
+async function resumeTrack(childId) {
+  try {
+    const snap = await getDocsFromServer(query(
+      collection(state.db, 'devices', childId, 'commands'),
+      orderBy('requestedAt', 'desc'), limit(10)
+    ));
+    if (childId !== state.childId || trackActive(state.track.status)) return;
+    const d = snap.docs.find((x) => x.get('type') === 'track' && trackActive(x.get('status')));
+    if (!d) return;
+    state.track = { cmdId: d.id, status: d.get('status') || 'running', durationMin: d.get('durationMin') || 60, seen: new Set() };
+    accumulateTrackPoints();
+    updateTrackStatus();
+    watchTrack(childId, d.id);
+  } catch (e) { /* no requestedAt index / offline — tracking still works, just no auto-rebind */ }
 }
 
 // Build a normalised-number -> name map from the uploaded contacts doc.
@@ -1186,6 +1220,8 @@ function renderLocations(snap) {
     }
   }
   renderDistance(fixes);
+  accumulateTrackPoints();
+  if (state.track.status) updateTrackStatus(); // refresh the live point count
   if (!state.map) return; // drawn when the Location tab is first opened
   state.mapLayer.clearLayers();
   // Path: join the points in time order (oldest -> newest).
@@ -1265,6 +1301,75 @@ function renderLocateHint() {
   if (Date.now() - state.locateRequestedAt > LOCATE_HINT_AFTER_MS) {
     $('locateStatus').textContent =
       'No answer yet. Kavach Kid answers within seconds in Real-time mode, or within 15 minutes in No-notification mode (or when the phone is next online).';
+  }
+}
+
+// ---------- continuous tracking ----------
+
+// Accumulate distinct fix ids for the active track across snapshots, so the
+// count is not capped by the map feed's limit(LOCATION_LIMIT).
+function accumulateTrackPoints() {
+  if (!state.track.cmdId || !lastLocationSnap) return;
+  lastLocationSnap.docs.forEach((d) => { if (d.get('cmdId') === state.track.cmdId) state.track.seen.add(d.id); });
+}
+
+function trackPointCount() {
+  return state.track.seen ? state.track.seen.size : 0;
+}
+
+function updateTrackStatus() {
+  const node = $('trackStatus');
+  if (!node) return;
+  node.textContent = state.track.status ? trackStatusText(state.track.status, state.track.durationMin, trackPointCount()) : '';
+  const active = trackActive(state.track.status);
+  $('trackButton').textContent = active ? 'Stop tracking' : 'Start tracking';
+  $('trackDuration').disabled = active;
+}
+
+function toggleTrack() {
+  if (trackActive(state.track.status)) stopTrack(); else startTrack();
+}
+
+async function startTrack() {
+  const childId = state.childId;
+  if (!childId) return;
+  clearError();
+  stop('track');
+  const durationMin = parseInt($('trackDuration').value, 10) || 60;
+  try {
+    const ref = await addDoc(collection(state.db, 'devices', childId, 'commands'), {
+      type: 'track',
+      status: 'pending',
+      durationMin,
+      intervalSec: DEFAULT_INTERVAL_SEC,
+      requestedAt: serverTimestamp()
+    });
+    if (childId !== state.childId) return; // parent switched child meanwhile
+    state.track = { cmdId: ref.id, status: 'pending', durationMin, seen: new Set() };
+    updateTrackStatus();
+    watchTrack(childId, ref.id);
+  } catch (e) {
+    showError(describe('Start tracking', e));
+  }
+}
+
+function watchTrack(childId, cmdId) {
+  state.unsub.track = onSnapshot(doc(state.db, 'devices', childId, 'commands', cmdId), (snap) => {
+    if (cmdId !== state.track.cmdId) return;
+    state.track.status = snap.get('status') || null;
+    if (!trackActive(state.track.status)) stop('track'); // window closed / stopped
+    updateTrackStatus();
+  }, (e) => showError(describe('Watching the tracking request', e)));
+}
+
+async function stopTrack() {
+  const childId = state.childId;
+  const cmdId = state.track.cmdId;
+  if (!childId || !cmdId) return;
+  try {
+    await setDoc(doc(state.db, 'devices', childId, 'commands', cmdId), { status: 'stop' }, { merge: true });
+  } catch (e) {
+    showError(describe('Stop tracking', e));
   }
 }
 
