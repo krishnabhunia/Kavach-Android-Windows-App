@@ -251,3 +251,12 @@ tr.grp-row:hover td.grp-cell { background: #e3ecfa; }
 }
 .calls-bar .search-box { margin-left: 0; width: 240px; max-width: 100%; }
 .search-box:focus { outline: 2px solid var(--blue); outline-offset: -1px; }
+
+/* --- contact names (Calls & SMS) --- */
+.contact-name { font-weight: 600; }
+.t-num, .addr-num {
+  color: var(--muted, #5C6470);
+  font-size: 11.5px;
+  margin-left: 6px;
+}
+.t-num { margin-left: 0; margin-top: 1px; }
