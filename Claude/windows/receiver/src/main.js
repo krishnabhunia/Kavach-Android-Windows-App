@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { parseFirebaseConfig } = require('./shared/config.js');
 const updater = require('./updater.js');
-const { isAllowedExternal, formatReleaseDate } = require('./shared/settings.js');
+const { isAllowedExternal, releaseDateFromBuildInfo } = require('./shared/settings.js');
 
 const CONFIG_FILE = 'firebase-config.json';
 // Written by 'Use a different Firebase project': skip config files outside the
@@ -117,9 +117,12 @@ function createTray() {
   }
 }
 
+// The day this build was made (build-info.json, written by "npm run dist").
+// A development run has no such file and shows no date, rather than a wrong one.
 function releaseDate() {
   try {
-    return formatReleaseDate(fs.statSync(app.getAppPath()).mtimeMs);
+    const raw = fs.readFileSync(path.join(__dirname, 'shared', 'build-info.json'), 'utf8');
+    return releaseDateFromBuildInfo(JSON.parse(raw));
   } catch (e) {
     log('Release date unavailable', e);
     return '';

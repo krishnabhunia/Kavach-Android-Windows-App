@@ -5,6 +5,7 @@
 import { batteryText, ago } from '../shared/format.js';
 import { displayName, mailtoUrl } from '../shared/settings.js';
 import { compareVersions } from '../shared/update.js';
+import { kidVersionText } from '../shared/kid.js';
 
 const $ = (id) => document.getElementById(id);
 let api = null;
@@ -133,7 +134,7 @@ export function renderChildrenUi() {
     const seen = tsMillis(d.data.lastSeen);
     text.append(
       el('div', 't1', name + model),
-      el('div', 't2', 'Seen ' + ago(seen, now) + ' · ' + batteryText(d.data.battery))
+      el('div', 't2', 'Seen ' + ago(seen, now) + ' · ' + batteryText(d.data.battery) + ' · ' + kidVersionText(d.data))
     );
     const rn = el('button', null, 'Rename');
     rn.addEventListener('click', () => { renaming = d.childId; renderChildrenUi(); });

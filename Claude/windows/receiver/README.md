@@ -25,6 +25,30 @@ Parent app for Windows. Part of the **first release** together with Kavach Kid
 | 10 | **Day groups + search (1.16.0):** Calls and both SMS views (Conversations, All messages) group entries into collapsible day sections — Today, Yesterday, This week, Previous week, This month, Older (Today open by default, each with a count, SrNo. restarts per group). A search box filters the current view by number / contact / message text. | `calls`, `sms` |
 | 9 | **Copy codes (1.15.0, was Copy OTP in 1.14.0):** every code-like token in an SMS — OTP, reference, application or registration number, digits or alphanumeric (e.g. `965365`, `TYUD6365`) — gets its own 📋 button in both the Conversations and All views; a single message can show several. Clicking copies **just that code** and shows a "Copied" toast. A "code" is a letters/digits token, 4–10 chars, with ≥1 digit; amounts, dates, times and long phone/tracking numbers are skipped. Detection and copy are entirely on the PC. | `devices/{childId}/sms` |
 
+## Live tracking (1.19.0) and what 1.20.0 fixed
+
+| SrNo. | Behaviour | Since |
+|---|---|---|
+| 1 | **Start tracking** writes a `commands` document (`type: track`); Kavach Kid captures a fix every 60 s for the chosen time. Needs **Kavach Kid 1.19.0 or later** on the phone. | 1.19.0 |
+| 2 | The toolbar and **Children & devices** show which Kavach Kid the phone runs (`Kavach Kid 1.20.0`, or `Kavach Kid older than 1.20.0` when it reports nothing). | 1.20.0 |
+| 3 | No answer after 1 minute → the status line says why (Kid too old / phone offline). A request the phone never answers is given up after its duration + 15 minutes and the button returns to **Start tracking**; Kavach Kid also refuses to start such a stale request later. | 1.20.0 |
+| 4 | **Stop tracking** refused by Firebase → the message says to publish `firestore.rules` (steps in [`../../firebase/README.md`](../../firebase/README.md)). | 1.20.0 |
+| 5 | The duration dropdown always shows the duration of the request that is running. | 1.20.0 |
+| 6 | The path is drawn per journey: fixes more than 6 hours apart are not joined, and "path" counts only the journey of the latest fix. | 1.20.0 |
+| 7 | The map no longer draws over the Settings panel; an error no longer follows you to another tab; **Released on** is the build date, not the install date. | 1.20.0 |
+
+### Device checklist (only a real PC + phone can prove these)
+
+| SrNo. | Check | Expected |
+|---|---|---|
+| 1 | Open Settings while on the Location tab | Settings panel fully visible, About Us readable, map behind it |
+| 2 | About Us | "Released on" = the day the release was built |
+| 3 | Toolbar, before the phone is updated | "Kavach Kid older than 1.20.0" |
+| 4 | Toolbar, after Kavach Kid 1.20.0 is installed and opened once | "Kavach Kid 1.20.0" |
+| 5 | Start tracking with an old Kid on the phone | After 1 minute: hint to update Kavach Kid |
+| 6 | Rules published, press Stop tracking | "Stop sent · waiting for the phone", no red message |
+| 7 | Location tab with an old far-away fix | No dashed line to it; "path" is the local journey only |
+
 ## First run on a PC
 
 1. Install `KavachDesktop_Setup_x.y.z.exe` (or run the portable `KavachDesktop_x.y.z.exe`).

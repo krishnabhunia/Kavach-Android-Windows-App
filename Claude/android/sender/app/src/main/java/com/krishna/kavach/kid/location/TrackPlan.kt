@@ -19,6 +19,13 @@ object TrackPlan {
     const val MIN_DURATION_MIN = 1
     const val MAX_DURATION_MIN = 1440
 
+    /**
+     * A request this phone has not started is dead once its own duration plus
+     * this grace has passed (15 min = the No-notification polling interval).
+     * Mirrors PENDING_GRACE_MIN in the parent apps' shared/track.js.
+     */
+    const val PENDING_GRACE_MIN = 15
+
     fun clampDurationMin(m: Int) = m.coerceIn(MIN_DURATION_MIN, MAX_DURATION_MIN)
 
     fun clampIntervalSec(s: Int) = s.coerceIn(MIN_INTERVAL_SEC, MAX_INTERVAL_SEC)
@@ -29,6 +36,17 @@ object TrackPlan {
 
     fun isWindowOver(startedAt: Long, durationMin: Int, now: Long): Boolean =
         now >= endAt(startedAt, durationMin)
+
+    /**
+     * True when a still-pending request was asked for so long ago that starting
+     * it now would surprise the parent (e.g. the phone was off, or Kavach Kid was
+     * only just updated to a version that understands tracking). An unknown or
+     * non-positive request time never expires.
+     */
+    fun isPendingExpired(requestedAt: Long?, durationMin: Int, now: Long): Boolean {
+        if (requestedAt == null || requestedAt <= 0L) return false
+        return now >= requestedAt + (clampDurationMin(durationMin) + PENDING_GRACE_MIN) * 60_000L
+    }
 
     /** Fixes the window will produce: the immediate one plus one per interval. */
     fun plannedFixes(durationMin: Int, intervalSec: Int): Int =

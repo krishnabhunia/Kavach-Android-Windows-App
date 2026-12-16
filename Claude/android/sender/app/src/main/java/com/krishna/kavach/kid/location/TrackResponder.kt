@@ -48,6 +48,17 @@ object TrackResponder {
         commands(uid).document(cmdId).get().addOnSuccessListener { doc ->
             if (doc.getString("status") != "pending" || cmdId == activeCmd) { starting.remove(cmdId); return@addOnSuccessListener }
             val durationMin = TrackPlan.clampDurationMin((doc.getLong("durationMin") ?: 60L).toInt())
+            // A request left unanswered for longer than its own window is closed, not started.
+            val requestedAt = doc.getTimestamp("requestedAt")?.toDate()?.time
+            if (TrackPlan.isPendingExpired(requestedAt, durationMin, System.currentTimeMillis())) {
+                Log.e(TAG, "Track request $cmdId expired before this phone saw it; not started")
+                starting.remove(cmdId)
+                commands(uid).document(cmdId).set(
+                    mapOf("status" to "expired", "endedAt" to FieldValue.serverTimestamp()),
+                    SetOptions.merge()
+                ).addOnFailureListener { e -> Log.e(TAG, "Closing expired track request failed", e) }
+                return@addOnSuccessListener
+            }
             val intervalSec = TrackPlan.clampIntervalSec((doc.getLong("intervalSec") ?: TrackPlan.DEFAULT_INTERVAL_SEC.toLong()).toInt())
             cancelActive(uid)
             activeCmd = cmdId
