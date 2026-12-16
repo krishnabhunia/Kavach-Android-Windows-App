@@ -51,6 +51,11 @@ test('the duration dropdown follows the running request, and a dead request is g
   const app = read('src/renderer/app.js');
   assert.match(app, /if \(active\) showTrackDuration\(state\.track\.durationMin\);/);
   assert.match(app, /checkTrackPending\(\);/);
-  // Re-binding must skip a request that has already expired.
-  assert.match(app, /trackActive\(x\.get\('status'\)\)\s*&& !isPendingExpired\(/);
+  // An expired request is only SHOWN as expired: the listener must stay, so a late
+  // "running" from the phone (or a PC back online) restores the real state.
+  const body = /function checkTrackPending\(\) \{([\s\S]*?)\n\}/.exec(app);
+  assert.ok(body, 'checkTrackPending not found');
+  assert.doesNotMatch(body[1], /stop\('track'\)/);
+  assert.match(app, /if \(!trackActive\(server\)\) stop\('track'\);/);
+  assert.match(app, /status: effectiveStatus\(d\.get\('status'\) \|\| 'running', requestedAt, durationMin, Date\.now\(\)\)/);
 });

@@ -64,6 +64,16 @@ function isPendingExpired(status, requestedAtMs, durationMin, now) {
   return now >= pendingExpiresAt(requestedAtMs, durationMin);
 }
 
+/**
+ * The status to SHOW for a command whose stored status is [serverStatus]: a
+ * pending request past its time reads as "expired". This is only a view - the
+ * caller keeps listening, so a late "running" from the phone (or from a PC that
+ * was offline and held a stale "pending") still replaces it.
+ */
+function effectiveStatus(serverStatus, requestedAtMs, durationMin, now) {
+  return isPendingExpired(serverStatus, requestedAtMs, durationMin, now) ? 'expired' : (serverStatus || null);
+}
+
 /** True once a pending request has waited long enough to explain why. */
 function needsPendingHint(status, requestedAtMs, now) {
   return status === 'pending' && Number.isFinite(requestedAtMs) && requestedAtMs > 0 &&
@@ -72,5 +82,5 @@ function needsPendingHint(status, requestedAtMs, now) {
 
 module.exports = {
   DEFAULT_INTERVAL_SEC, PENDING_GRACE_MIN, PENDING_HINT_AFTER_MS, MIN_KID_VERSION, PRESETS,
-  durationLabel, trackStatusText, isActive, pendingExpiresAt, isPendingExpired, needsPendingHint
+  durationLabel, trackStatusText, isActive, pendingExpiresAt, isPendingExpired, effectiveStatus, needsPendingHint
 };

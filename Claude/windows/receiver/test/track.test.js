@@ -79,3 +79,19 @@ test('stop and expired have their own status lines and are not active', () => {
   assert.equal(isActive('expired'), false);
   assert.equal(MIN_KID_VERSION, '1.19.0');
 });
+
+test('effectiveStatus only changes how an overdue pending request is shown', () => {
+  const { effectiveStatus } = require('../src/shared/track.js');
+  const asked = Date.UTC(2026, 11, 15, 11, 45);
+  const min = 60_000;
+  assert.equal(effectiveStatus('pending', asked, 15, asked + 10 * min), 'pending');
+  assert.equal(effectiveStatus('pending', asked, 15, asked + 30 * min), 'expired');
+  // The phone started late (minute 25) while this PC was offline: once the server
+  // says "running", that is what shows, however long ago the request was made.
+  assert.equal(effectiveStatus('running', asked, 15, asked + 35 * min), 'running');
+  for (const st of ['done', 'stopped', 'stop', 'superseded', 'expired']) {
+    assert.equal(effectiveStatus(st, asked, 15, asked + 999 * min), st);
+  }
+  assert.equal(effectiveStatus(undefined, asked, 15, asked), null);
+  assert.equal(effectiveStatus('pending', null, 15, asked + 999 * min), 'pending'); // unknown time never expires
+});

@@ -44,7 +44,7 @@ import { normalizeNumber } from '../shared/phone.js';
 import { haversineMeters, pathMeters, formatDistance, splitJourneys } from '../shared/geo.js';
 import {
   PRESETS as TRACK_PRESETS, DEFAULT_INTERVAL_SEC, MIN_KID_VERSION as TRACK_MIN_KID_VERSION,
-  durationLabel, trackStatusText, isActive as trackActive, isPendingExpired, needsPendingHint
+  durationLabel, trackStatusText, isActive as trackActive, isPendingExpired, effectiveStatus, needsPendingHint
 } from '../shared/track.js';
 import { kidVersionText, trackHint } from '../shared/kid.js';
 import {
@@ -1007,14 +1007,16 @@ async function resumeTrack(childId) {
       orderBy('requestedAt', 'desc'), limit(10)
     ));
     if (childId !== state.childId || trackActive(state.track.status)) return;
-    // A request the phone never answered is dead after its own time: re-binding
-    // to it would leave the button on "Stop tracking" for ever.
-    const d = snap.docs.find((x) => x.get('type') === 'track' && trackActive(x.get('status'))
-      && !isPendingExpired(x.get('status'), tsMillis(x.get('requestedAt')), x.get('durationMin') || 60, Date.now()));
+    const d = snap.docs.find((x) => x.get('type') === 'track' && trackActive(x.get('status')));
     if (!d) return;
+    // A request the phone never answered is SHOWN as expired once its time has
+    // passed (so the button offers Start, not Stop for ever), but it is still
+    // watched: if the phone answers late, the real state comes back.
+    const durationMin = d.get('durationMin') || 60;
+    const requestedAt = tsMillis(d.get('requestedAt'));
     state.track = {
-      cmdId: d.id, status: d.get('status') || 'running', durationMin: d.get('durationMin') || 60,
-      requestedAt: tsMillis(d.get('requestedAt')), seen: new Set()
+      cmdId: d.id, status: effectiveStatus(d.get('status') || 'running', requestedAt, durationMin, Date.now()),
+      durationMin, requestedAt, seen: new Set()
     };
     accumulateTrackPoints();
     updateTrackStatus();
@@ -1371,12 +1373,13 @@ function showTrackDuration(min) {
   sel.value = value;
 }
 
-// Every 30 s: an unanswered request gets its hint after a minute, and is given
-// up once its own time has passed, so the button returns to "Start tracking".
+// Every 30 s: an unanswered request gets its hint after a minute, and is shown
+// as expired once its own time has passed, so the button returns to "Start
+// tracking". The listener is kept: this PC may have been offline and holding a
+// stale "pending" while the phone did start, and only the server can say so.
 function checkTrackPending() {
   if (state.track.status !== 'pending') return;
   if (isPendingExpired('pending', state.track.requestedAt, state.track.durationMin, Date.now())) {
-    stop('track');
     state.track.status = 'expired';
   }
   updateTrackStatus();
@@ -1412,10 +1415,12 @@ async function startTrack() {
 function watchTrack(childId, cmdId) {
   state.unsub.track = onSnapshot(doc(state.db, 'devices', childId, 'commands', cmdId), (snap) => {
     if (cmdId !== state.track.cmdId) return;
-    state.track.status = snap.get('status') || null;
+    const server = snap.get('status') || null;
     const asked = tsMillis(snap.get('requestedAt')); // the server's clock, once it has answered
     if (asked) state.track.requestedAt = asked;
-    if (!trackActive(state.track.status)) stop('track'); // window closed / stopped
+    // Show a pending request past its time as expired, yet keep listening for a late answer.
+    state.track.status = effectiveStatus(server, state.track.requestedAt, state.track.durationMin, Date.now());
+    if (!trackActive(server)) stop('track'); // the server says it is over: window closed / stopped
     updateTrackStatus();
   }, (e) => showError(describe('Watching the tracking request', e)));
 }
