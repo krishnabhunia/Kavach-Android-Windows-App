@@ -104,8 +104,18 @@ function isAllowedExternal(url) {
   return typeof url === 'string' && url.startsWith('mailto:' + DEVELOPER_EMAIL + '?');
 }
 
+/**
+ * "15-Dec-2026" from build-info.json ({ "builtAt": "<ISO time>" }, written when
+ * the app is built), else ''. The installed files' modified time is NOT used:
+ * that is the day the app was installed, not the day it was released.
+ */
+function releaseDateFromBuildInfo(info) {
+  const ms = info && typeof info.builtAt === 'string' ? Date.parse(info.builtAt) : NaN;
+  return Number.isFinite(ms) ? formatReleaseDate(ms) : '';
+}
+
 module.exports = {
   DEVELOPER_EMAIL, LINKEDIN_URL, FACEBOOK_URL, REPORT_TYPES, BATTERY_LOW, SILENT_AFTER_MS,
   displayName, cleanAlias, isRemoveConfirmed, batteryAlert, isSilent, isMissedCall,
-  upsertAccount, removeAccount, parseAccounts, formatReleaseDate, mailtoUrl, isAllowedExternal
+  upsertAccount, removeAccount, parseAccounts, formatReleaseDate, releaseDateFromBuildInfo, mailtoUrl, isAllowedExternal
 };

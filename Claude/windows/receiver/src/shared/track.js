@@ -7,6 +7,15 @@
 
 const DEFAULT_INTERVAL_SEC = 60;
 
+// A request the phone has not answered is dead once its own duration plus this
+// grace has passed (15 min = how often Kavach Kid polls in No-notification
+// mode). Mirrors the Kid's TrackPlan.PENDING_GRACE_MIN.
+const PENDING_GRACE_MIN = 15;
+// After this long without an answer the parent is told what tracking needs.
+const PENDING_HINT_AFTER_MS = 60_000;
+// The first Kavach Kid that answers "track" requests.
+const MIN_KID_VERSION = '1.19.0';
+
 const PRESETS = [
   { min: 15, label: '15 min' },
   { min: 60, label: '1 hour' },
@@ -32,6 +41,8 @@ function trackStatusText(status, durationMin, points) {
     case 'done': return 'Tracking finished · ' + n + (n === 1 ? ' point' : ' points');
     case 'stopped': return 'Tracking stopped · ' + n + (n === 1 ? ' point' : ' points');
     case 'superseded': return 'Replaced by a newer tracking request';
+    case 'stop': return 'Stop sent · waiting for the phone';
+    case 'expired': return 'Tracking request expired · the phone did not answer';
     default: return '';
   }
 }
@@ -40,4 +51,26 @@ function isActive(status) {
   return status === 'pending' || status === 'running';
 }
 
-module.exports = { DEFAULT_INTERVAL_SEC, PRESETS, durationLabel, trackStatusText, isActive };
+/** Epoch millis after which an unanswered request is dead. */
+function pendingExpiresAt(requestedAtMs, durationMin) {
+  const dur = Number.isFinite(durationMin) && durationMin > 0 ? durationMin : 60;
+  return requestedAtMs + (dur + PENDING_GRACE_MIN) * 60_000;
+}
+
+/** True only for a pending request whose time has passed; unknown times never expire. */
+function isPendingExpired(status, requestedAtMs, durationMin, now) {
+  if (status !== 'pending') return false;
+  if (!Number.isFinite(requestedAtMs) || requestedAtMs <= 0 || !Number.isFinite(now)) return false;
+  return now >= pendingExpiresAt(requestedAtMs, durationMin);
+}
+
+/** True once a pending request has waited long enough to explain why. */
+function needsPendingHint(status, requestedAtMs, now) {
+  return status === 'pending' && Number.isFinite(requestedAtMs) && requestedAtMs > 0 &&
+    Number.isFinite(now) && now - requestedAtMs > PENDING_HINT_AFTER_MS;
+}
+
+module.exports = {
+  DEFAULT_INTERVAL_SEC, PENDING_GRACE_MIN, PENDING_HINT_AFTER_MS, MIN_KID_VERSION, PRESETS,
+  durationLabel, trackStatusText, isActive, pendingExpiresAt, isPendingExpired, needsPendingHint
+};

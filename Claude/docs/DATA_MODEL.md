@@ -7,11 +7,11 @@ device record keyed by `childId`.
 
 | Path | Fields | Written by | Read by |
 |------|--------|-----------|---------|
-| `devices/{childId}` | `name` (phone model, set by Kavach Kid), `alias` (the parent's rename; Kavach Kid never writes it), `ownerUid`, `deviceUid`, `hwId` (Android ID), `pairedAt`, `fcmToken`, `lastSeen`, `battery` | Child + Parent | Parent |
+| `devices/{childId}` | `name` (phone model, set by Kavach Kid), `alias` (the parent's rename; Kavach Kid never writes it), `ownerUid`, `deviceUid`, `hwId` (Android ID), `pairedAt`, `fcmToken`, `lastSeen`, `battery`, `appVersion` (Kavach Kid's own version, written with every heartbeat from 1.20.0; absent = an older Kid) | Child + Parent | Parent |
 | `devices/{childId}/sms/{id}` | `address`, `body`, `type` (in/out), `ts` | Child | Parent |
 | `devices/{childId}/calls/{id}` | `number`, `type` (in/out/missed), `duration`, `ts` | Child | Parent |
-| `devices/{childId}/locations/{id}` | `lat`, `lng`, `accuracy`, `ts`, `cmdId` (the request it answers), `fixAgeSec` (only when an older last-known fix was used) | Child | Parent |
-| `devices/{childId}/commands/{id}` | `type` ("locate"), `status` (pending / done / failed), `reason` (when failed: no_permission, location_off, no_fix, expired, write_failed), `requestedAt`, `answeredAt` | Parent (create, delete on Remove) / Child (update) | Both |
+| `devices/{childId}/locations/{id}` | `lat`, `lng`, `accuracy`, `ts`, `cmdId` (the request it answers), `fixAgeSec` (only when an older last-known fix was used), `track` (true for a live-tracking fix) | Child | Parent |
+| `devices/{childId}/commands/{id}` | `type` ("locate" or "track"), `requestedAt`. **locate:** `status` (pending / done / failed), `reason` (when failed: no_permission, location_off, no_fix, expired, write_failed), `answeredAt`. **track:** `durationMin`, `intervalSec`, `status` (pending → running → done / stopped / superseded; `stop` = the parent asked to end it; `expired` = the phone did not start it within `durationMin` + 15 min), `startedAt`, `endedAt` | Parent (create, set `status: stop`, delete on Remove) / Child (update) | Both |
 
 ## The `battery` field
 

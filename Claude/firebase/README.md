@@ -34,6 +34,23 @@ Note: `firestore.indexes.json` holds only genuine composite indexes (currently
 served by Firestore's automatic single-field indexes — listing those as
 composite indexes would be rejected on deploy.
 
+## Publish the rules after every change to `firestore.rules` (Krishna)
+
+The apps run against the rules **live in Firebase**, not the file in this repo. When a
+release changes `firestore.rules`, the new feature is refused ("permission denied by
+Firestore rules") until the file is published. Known case: **Stop tracking** needs the
+rules from 1.19.0.
+
+Without any tools, in the browser:
+
+1. Open the [Firebase console](https://console.firebase.google.com/) → project **kavach-9de0c**.
+2. **Firestore Database** → **Rules** tab.
+3. Open [`firestore.rules`](firestore.rules) in this repo → **Raw** → select all → copy.
+4. In the console, select all the existing text, paste, and click **Publish**.
+5. In Kavach Desktop press **Stop tracking** again: the red message must not come back.
+
+Or with the CLI: the **Deploy** block above.
+
 ## Security model (summary)
 
 See [`../docs/SECURITY.md`](../docs/SECURITY.md) for the full write-up.
@@ -42,4 +59,4 @@ See [`../docs/SECURITY.md`](../docs/SECURITY.md) for the full write-up.
 - A device record (`devices/{childId}`) stores `ownerUid` (parent) and `deviceUid` (child phone).
 - Only the owning parent reads a device and its telemetry.
 - Only the child device writes telemetry.
-- The parent creates locate commands; the child updates them to `done`.
+- The parent creates locate and track commands; the child updates them. The parent may change one thing on a command: set a track's `status` to `stop`.

@@ -41,8 +41,12 @@ import { MERGE_COLLECTIONS, planMerges, sameRecord } from '../shared/merge.js';
 import { detectCodes } from '../shared/otp.js';
 import { groupByDay } from '../shared/daygroups.js';
 import { normalizeNumber } from '../shared/phone.js';
-import { haversineMeters, pathMeters, formatDistance } from '../shared/geo.js';
-import { PRESETS as TRACK_PRESETS, DEFAULT_INTERVAL_SEC, trackStatusText, isActive as trackActive } from '../shared/track.js';
+import { haversineMeters, pathMeters, formatDistance, splitJourneys } from '../shared/geo.js';
+import {
+  PRESETS as TRACK_PRESETS, DEFAULT_INTERVAL_SEC, MIN_KID_VERSION as TRACK_MIN_KID_VERSION,
+  durationLabel, trackStatusText, isActive as trackActive, isPendingExpired, needsPendingHint
+} from '../shared/track.js';
+import { kidVersionText, trackHint } from '../shared/kid.js';
 import {
   generatePairingCode,
   smsDirection,
@@ -102,7 +106,7 @@ const state = {
   activeCode: null,
   pairedCountAtCode: 0,
   unsub: { devices: null, sms: null, calls: null, locations: null, command: null, track: null },
-  track: { cmdId: null, status: null, durationMin: 60, seen: new Set() },
+  track: { cmdId: null, status: null, durationMin: 60, requestedAt: null, seen: new Set() },
   map: null,
   mapLayer: null,
   lastLatestKey: null,
@@ -502,11 +506,12 @@ function wireUi() {
   });
 
   document.querySelectorAll('.tab').forEach((tab) => {
-    tab.addEventListener('click', () => selectTab(tab.dataset.tab));
+    // An error belongs to the tab it happened on; it must not follow the parent to another tab.
+    tab.addEventListener('click', () => { clearError(); selectTab(tab.dataset.tab); });
   });
 
   // Keep "5 min ago" style labels fresh.
-  setInterval(() => { renderDeviceInfo(); renderLocateHint(); }, 30_000);
+  setInterval(() => { renderDeviceInfo(); renderLocateHint(); checkTrackPending(); }, 30_000);
 }
 
 // ---------- auth ----------
@@ -854,6 +859,8 @@ function renderDeviceInfo() {
   show('batteryChip', !!d);
   const seen = d ? tsMillis(d.data.lastSeen) : null;
   $('lastSeen').textContent = d ? 'Last seen ' + ago(seen, Date.now()) : '';
+  // Which Kavach Kid the phone runs: the parent cannot open the child's phone to look.
+  $('kidVersion').textContent = d ? kidVersionText(d.data) : '';
 }
 
 function renderPairCode() {
@@ -939,7 +946,7 @@ function clearFeeds() {
   $('locateStatus').textContent = '';
   $('distanceReadout').textContent = '';
   stop('track');
-  state.track = { cmdId: null, status: null, durationMin: state.track.durationMin, seen: new Set() };
+  state.track = { cmdId: null, status: null, durationMin: state.track.durationMin, requestedAt: null, seen: new Set() };
   updateTrackStatus();
   state.locateRequestedAt = null;
   state.lastLatestKey = null;
@@ -1000,9 +1007,15 @@ async function resumeTrack(childId) {
       orderBy('requestedAt', 'desc'), limit(10)
     ));
     if (childId !== state.childId || trackActive(state.track.status)) return;
-    const d = snap.docs.find((x) => x.get('type') === 'track' && trackActive(x.get('status')));
+    // A request the phone never answered is dead after its own time: re-binding
+    // to it would leave the button on "Stop tracking" for ever.
+    const d = snap.docs.find((x) => x.get('type') === 'track' && trackActive(x.get('status'))
+      && !isPendingExpired(x.get('status'), tsMillis(x.get('requestedAt')), x.get('durationMin') || 60, Date.now()));
     if (!d) return;
-    state.track = { cmdId: d.id, status: d.get('status') || 'running', durationMin: d.get('durationMin') || 60, seen: new Set() };
+    state.track = {
+      cmdId: d.id, status: d.get('status') || 'running', durationMin: d.get('durationMin') || 60,
+      requestedAt: tsMillis(d.get('requestedAt')), seen: new Set()
+    };
     accumulateTrackPoints();
     updateTrackStatus();
     watchTrack(childId, d.id);
@@ -1224,11 +1237,14 @@ function renderLocations(snap) {
   if (state.track.status) updateTrackStatus(); // refresh the live point count
   if (!state.map) return; // drawn when the Location tab is first opened
   state.mapLayer.clearLayers();
-  // Path: join the points in time order (oldest -> newest).
-  const ordered = fixes.slice().reverse().map((f) => [f.lat, f.lng]);
-  if (ordered.length >= 2) {
-    L.polyline(ordered, { color: '#C00000', weight: 2, opacity: 0.55, dashArray: '4 4' }).addTo(state.mapLayer);
-  }
+  // Path: join the points in time order (oldest -> newest), one line per journey.
+  // Fixes more than 6 h apart are not joined: the phone was not watched in between.
+  journeysOf(fixes).forEach((j) => {
+    if (j.length >= 2) {
+      L.polyline(j.map((p) => [p.lat, p.lng]), { color: '#C00000', weight: 2, opacity: 0.55, dashArray: '4 4' })
+        .addTo(state.mapLayer);
+    }
+  });
   fixes.slice(1).reverse().forEach((f) => {
     L.circleMarker([f.lat, f.lng], { radius: 5, color: '#1A3E8C', weight: 1, fillOpacity: 0.5 })
       .bindTooltip(formatTime(tsMillis(f.ts)))
@@ -1250,7 +1266,12 @@ function renderLocations(snap) {
   }
 }
 
-// Distance from the previous point + total length of the trace shown.
+// fixes (newest first) -> journeys, each ordered oldest -> newest.
+function journeysOf(fixes) {
+  return splitJourneys(fixes.slice().reverse().map((f) => ({ lat: f.lat, lng: f.lng, t: tsMillis(f.ts) })));
+}
+
+// Distance from the previous point + length of the current journey.
 // Dynamic: renderLocations re-runs on every new fix, so this updates live.
 function renderDistance(fixes) {
   const node = $('distanceReadout');
@@ -1259,7 +1280,10 @@ function renderDistance(fixes) {
   const latest = fixes[0];
   const prev = fixes[1];
   const step = haversineMeters({ lat: prev.lat, lng: prev.lng }, { lat: latest.lat, lng: latest.lng });
-  const total = pathMeters(fixes.slice().reverse().map((f) => ({ lat: f.lat, lng: f.lng })));
+  // Only the journey the latest fix belongs to: an old fix from far away must not
+  // add hundreds of kilometres the phone never travelled while being watched.
+  const journeys = journeysOf(fixes);
+  const total = pathMeters(journeys.length ? journeys[journeys.length - 1] : []);
   node.textContent = '📍 ' + formatDistance(step) + ' from the previous point · path ' + formatDistance(total);
 }
 
@@ -1320,10 +1344,42 @@ function trackPointCount() {
 function updateTrackStatus() {
   const node = $('trackStatus');
   if (!node) return;
-  node.textContent = state.track.status ? trackStatusText(state.track.status, state.track.durationMin, trackPointCount()) : '';
+  let text = state.track.status ? trackStatusText(state.track.status, state.track.durationMin, trackPointCount()) : '';
+  if (needsPendingHint(state.track.status, state.track.requestedAt, Date.now())) {
+    const d = currentDevice();
+    text += ' ' + trackHint(d ? d.data : null, TRACK_MIN_KID_VERSION);
+  }
+  node.textContent = text;
   const active = trackActive(state.track.status);
   $('trackButton').textContent = active ? 'Stop tracking' : 'Start tracking';
   $('trackDuration').disabled = active;
+  if (active) showTrackDuration(state.track.durationMin);
+}
+
+// The dropdown always shows the duration of the request that is running, also
+// when that request was started earlier or from another window.
+function showTrackDuration(min) {
+  const sel = $('trackDuration');
+  const value = String(min);
+  if (!min || sel.value === value) return;
+  if (!Array.from(sel.options).some((o) => o.value === value)) {
+    const o = document.createElement('option');
+    o.value = value;
+    o.textContent = durationLabel(min);
+    sel.append(o);
+  }
+  sel.value = value;
+}
+
+// Every 30 s: an unanswered request gets its hint after a minute, and is given
+// up once its own time has passed, so the button returns to "Start tracking".
+function checkTrackPending() {
+  if (state.track.status !== 'pending') return;
+  if (isPendingExpired('pending', state.track.requestedAt, state.track.durationMin, Date.now())) {
+    stop('track');
+    state.track.status = 'expired';
+  }
+  updateTrackStatus();
 }
 
 function toggleTrack() {
@@ -1345,7 +1401,7 @@ async function startTrack() {
       requestedAt: serverTimestamp()
     });
     if (childId !== state.childId) return; // parent switched child meanwhile
-    state.track = { cmdId: ref.id, status: 'pending', durationMin, seen: new Set() };
+    state.track = { cmdId: ref.id, status: 'pending', durationMin, requestedAt: Date.now(), seen: new Set() };
     updateTrackStatus();
     watchTrack(childId, ref.id);
   } catch (e) {
@@ -1357,6 +1413,8 @@ function watchTrack(childId, cmdId) {
   state.unsub.track = onSnapshot(doc(state.db, 'devices', childId, 'commands', cmdId), (snap) => {
     if (cmdId !== state.track.cmdId) return;
     state.track.status = snap.get('status') || null;
+    const asked = tsMillis(snap.get('requestedAt')); // the server's clock, once it has answered
+    if (asked) state.track.requestedAt = asked;
     if (!trackActive(state.track.status)) stop('track'); // window closed / stopped
     updateTrackStatus();
   }, (e) => showError(describe('Watching the tracking request', e)));
@@ -1369,7 +1427,13 @@ async function stopTrack() {
   try {
     await setDoc(doc(state.db, 'devices', childId, 'commands', cmdId), { status: 'stop' }, { merge: true });
   } catch (e) {
-    showError(describe('Stop tracking', e));
+    if (e && e.code === 'permission-denied') {
+      // The rules in Firebase are older than this app: only republishing them helps.
+      showError('Stop tracking was refused by the Firebase rules. Publish the latest firestore.rules in the Firebase console '
+        + '(Firestore Database › Rules), then press Stop tracking again. Until then the request ends by itself when its time is up.');
+    } else {
+      showError(describe('Stop tracking', e));
+    }
   }
 }
 

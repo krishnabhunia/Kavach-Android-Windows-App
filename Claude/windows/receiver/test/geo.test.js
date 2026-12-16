@@ -35,3 +35,35 @@ test('null points give 0', () => {
   assert.equal(haversineMeters(null, { lat: 1, lng: 1 }), 0);
   assert.equal(pathMeters([{ lat: 1, lng: 1 }]), 0);
 });
+
+// ---- 1.20.0: an old fix from far away must not become part of today's journey ----
+const { JOURNEY_GAP_MS, splitJourneys } = require('../src/shared/geo.js');
+
+test('splitJourneys cuts the path where fixes are more than 6 hours apart', () => {
+  const h = 60 * 60 * 1000;
+  const t0 = Date.UTC(2026, 11, 10, 6);
+  assert.equal(JOURNEY_GAP_MS, 6 * h);
+  // One fix in Pune, then (days later) three fixes around Bhupati Nagar, West Bengal.
+  const pune = { lat: 18.5204, lng: 73.8567, t: t0 };
+  const a = { lat: 21.9000, lng: 87.7400, t: t0 + 120 * h };
+  const b = { lat: 21.9010, lng: 87.7410, t: t0 + 120 * h + 60_000 };
+  const c = { lat: 21.9010, lng: 87.7410, t: t0 + 121 * h };
+  const journeys = splitJourneys([pune, a, b, c]);
+  assert.deepEqual(journeys.map((j) => j.length), [1, 3]);
+  // Joined as one path (the old behaviour) this is ~1,500 km; the current journey is ~150 m.
+  assert.ok(pathMeters([pune, a, b, c]) > 1_400_000);
+  const current = pathMeters(journeys[journeys.length - 1]);
+  assert.ok(current > 100 && current < 200, String(current));
+});
+
+test('splitJourneys keeps close fixes together and handles odd input', () => {
+  const h = 60 * 60 * 1000;
+  const p = (t) => ({ lat: 1, lng: 1, t });
+  assert.deepEqual(splitJourneys([p(1), p(1 + 6 * h)]).map((j) => j.length), [2]);        // exactly 6 h: same journey
+  assert.deepEqual(splitJourneys([p(1), p(2 + 6 * h)]).map((j) => j.length), [1, 1]);     // just over: new journey
+  assert.deepEqual(splitJourneys([p(1), { lat: 1, lng: 1 }, p(10)]).map((j) => j.length), [3]); // a fix without a time stays
+  assert.deepEqual(splitJourneys([p(1), { lat: 'x', lng: 1, t: 5 }, null, p(9)]).map((j) => j.length), [2]);
+  assert.deepEqual(splitJourneys([p(1), p(100)], 50).map((j) => j.length), [1, 1]);        // custom gap
+  assert.deepEqual(splitJourneys([]), []);
+  assert.deepEqual(splitJourneys(null), []);
+});

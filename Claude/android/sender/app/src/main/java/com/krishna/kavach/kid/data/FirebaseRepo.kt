@@ -10,6 +10,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
+import com.krishna.kavach.kid.BuildConfig
 import java.util.Date
 
 /**
@@ -56,6 +57,8 @@ class FirebaseRepo {
         val data = mutableMapOf<String, Any>(
             "deviceUid" to uid,
             "name" to android.os.Build.MODEL,
+            // The parent cannot open this phone to look, so the app says which version it is.
+            "appVersion" to BuildConfig.VERSION_NAME,
             "lastSeen" to FieldValue.serverTimestamp()
         )
         if (!hwId.isNullOrBlank()) data["hwId"] = hwId
@@ -130,7 +133,9 @@ class FirebaseRepo {
                     "charging" to charging,
                     "ts" to FieldValue.serverTimestamp()
                 ),
-                // Every battery report doubles as a heartbeat for the parents' "silent for 24 h" alert.
+                // Every battery report doubles as a heartbeat for the parents' "silent for 24 h" alert,
+                // and repeats the app version so an in-place update shows up without a re-pair.
+                "appVersion" to BuildConfig.VERSION_NAME,
                 "lastSeen" to FieldValue.serverTimestamp()
             ),
             SetOptions.merge()

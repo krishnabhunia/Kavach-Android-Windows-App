@@ -84,3 +84,13 @@ test('locate status explains failures', () => {
   assert.equal(f.locateStatus('failed', 'weird'), 'The phone could not get a location.');
   assert.equal(f.locateStatus('done'), 'Location received.');
 });
+
+test('releaseDateFromBuildInfo shows the build day, or nothing', () => {
+  // Local-time formatting: build the expected text the same way.
+  const iso = '2026-12-15T08:27:22Z';
+  assert.equal(s.releaseDateFromBuildInfo({ builtAt: iso }), s.formatReleaseDate(Date.parse(iso)));
+  assert.match(s.releaseDateFromBuildInfo({ builtAt: iso }), /^1[56]-Dec-2026$/);
+  for (const bad of [null, undefined, {}, { builtAt: '' }, { builtAt: 'yesterday' }, { builtAt: 12345 }]) {
+    assert.equal(s.releaseDateFromBuildInfo(bad), '', JSON.stringify(bad));
+  }
+});
