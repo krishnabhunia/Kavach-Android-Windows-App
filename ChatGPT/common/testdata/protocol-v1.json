@@ -1,8 +1,0 @@
-{
-  "description": "Synthetic, public AES-256-GCM interoperability fixture. Never use this key or nonce in a live device.",
-  "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
-  "device": "11111111-1111-4111-8111-111111111111",
-  "event": "22222222-2222-4222-8222-222222222222",
-  "plaintext": {"kind": "sms", "time": 123, "body": {"text": "नमस्कार, Krishna"}},
-  "blob": "AAECAwQFBgcICQoLPCC9cquB4CGvMvr4k8VaGeq74hbKSm1PFEWH6nkQIoh6MtqZ17UwolZE20VoI4bYSuGAKNc2B0/fM5T5vFPZzrtOrwm7v0dDYSmO8dFWWJkNVu41RtQRlKOc"
-}
