@@ -28,8 +28,8 @@ local.properties
 # Firebase JSON files outside version control. Claude's two tracked dummy
 # placeholders must never be replaced with real configuration in commits.
 google-services.json
-!Claude/android/sender/app/google-services.json
-!Claude/android/receiver/app/google-services.json
+!android/sender/app/google-services.json
+!android/receiver/app/google-services.json
 firebase-config.json
 serviceAccountKey.json
 
