@@ -16,6 +16,7 @@ const CONFIG_FILE = 'firebase-config.json';
 // app's data folder until a new config is saved, so the reset really resets.
 const REPO_URL = 'https://github.com/krishnabhunia/kavach-android-windows-app';
 const SETTINGS_FILE = 'desktop-settings.json';
+const CLIP_TABLE_MAX = 2000000; // characters; the Calls table (at most 200 rows) is far below this
 // Kavach shield, 32x32 PNG (tray icon).
 const TRAY_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAA90lEQVR4XtWX3Q3CMAyEC2IK2AWGgjFgKNiFrgHqQyXXxOez3Urke6qaxHf+SaUOQ+8cz/dPJYdd5jASHV+3UMzQ5ki2rBHXQETUApkxDawhrGkZWRjYQtSryj4zhJL381oKccielsLz8+nyCIcLGfCyleusGcqAJ9yCrUp5BqosDLAfjypS578qYMEOlIY510cFtqSfCjD9lLD7fyqAriIbFO3T8ZstqJiIiE+YM4BMZLDiwSG0DllZWu9RMtDABGsiIw5bIPFMZMVpAwj2Zli4LZiJDiW7nzaA5kHDiqda4AX31jWhCnjtiIqnKmCZyIivQvVn5gupAmmnu1o8gwAAAABJRU5ErkJggg==';
 
@@ -201,6 +202,15 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('app:version', () => app.getVersion());
     // Copy a short string (an OTP) to the clipboard, from the renderer's copy button.
     ipcMain.handle('clip:write', (_e, text) => { clipboard.writeText(String(text)); return true; });
+    // Copy the visible Calls table: plain text for Notepad and chats, and the same as an
+    // HTML table, which Excel takes first (cells stay text, so "+91..." keeps its plus).
+    ipcMain.handle('clip:writeTable', (_e, table) => {
+      const text = String((table && table.text) || '');
+      const html = String((table && table.html) || '');
+      if (!text || text.length > CLIP_TABLE_MAX || html.length > CLIP_TABLE_MAX) return false;
+      clipboard.write({ text, html });
+      return true;
+    });
     ipcMain.handle('update:check', () => updater.check());
     ipcMain.handle('update:apply', (e) =>
       updater.apply((text) => { if (!e.sender.isDestroyed()) e.sender.send('update:status', String(text)); }));

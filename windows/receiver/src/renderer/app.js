@@ -41,6 +41,11 @@ import { MERGE_COLLECTIONS, planMerges, sameRecord } from '../shared/merge.js';
 import { detectCodes } from '../shared/otp.js';
 import { groupByDay } from '../shared/daygroups.js';
 import { normalizeNumber } from '../shared/phone.js';
+import {
+  COLUMNS as CALL_COLUMNS, COLUMN_LABELS as CALL_COLUMN_LABELS, RESIZABLE as CALL_RESIZABLE,
+  allKinds, callKind, countKinds, filterCalls, emptyText as callsEmptyText,
+  clampWidth, keepWidth, parseWidths, serializeWidths, minTableWidth, tableCopy, copyMessage
+} from '../shared/callstable.js';
 import { haversineMeters, pathMeters, formatDistance, splitJourneys } from '../shared/geo.js';
 import {
   PRESETS as TRACK_PRESETS, DEFAULT_INTERVAL_SEC, MIN_KID_VERSION as TRACK_MIN_KID_VERSION,
@@ -73,6 +78,7 @@ import { createAlerts } from './alerts.js';
 
 const SMS_LIMIT = 500;
 const CALL_LIMIT = 200;
+const CALL_WIDTHS_KEY = 'kavach.calls.colWidths'; // this PC only
 const LOCATION_LIMIT = 20;
 const MAX_CODE_ATTEMPTS = 3;
 const LOCATE_HINT_AFTER_MS = 60_000;
@@ -117,6 +123,9 @@ const state = {
   contacts: new Map(),  // normalised number -> contact name (from the child's phone)
   showDistance: true,   // Location: show the distance-from-previous + path total
   callsQuery: '',       // Calls search text
+  callsKinds: allKinds(), // Calls filter: which of Incoming / Outgoing / Missed are ticked
+  callsWidths: null,    // Calls column widths set by the user ({ srno: px, ... }); null = default layout
+  callsView: null,      // what the Calls table shows now (what "Copy table" copies)
   smsQuery: '',         // SMS search text (both views)
   openGroups: { calls: new Map(), smsAll: new Map(), threads: new Map() }, // bucket -> open?
   smsMode: 'threads',   // 'threads' (Conversations) or 'all'
@@ -501,6 +510,7 @@ function wireUi() {
   $('smsModeAll').addEventListener('click', () => setSmsMode('all'));
   $('smsSearch').addEventListener('input', (e) => { state.smsQuery = e.target.value; renderSmsViews(); });
   $('callsSearch').addEventListener('input', (e) => { state.callsQuery = e.target.value; renderCallsView(); });
+  setupCallsTable();
   $('convoBody').addEventListener('scroll', () => {
     if (!$('panel-sms').hidden) state.convoAtBottom = isConvoAtBottom();
   });
@@ -934,6 +944,7 @@ function clearFeeds() {
   $('convoHead').textContent = '';
   state.smsMessages = [];
   state.calls = [];
+  state.callsView = null;
   state.contacts = new Map();
   state.openThread = null;
   delete $('convoBody').dataset.key;
@@ -1177,30 +1188,180 @@ function renderCalls(snap) {
 
 function renderCallsView() {
   const all = state.calls;
-  const filtered = all.filter((c) => matchesQuery(state.callsQuery, c.number, nameFor(c.number), callLabel(c.type)));
+  // The search narrows first, so each chip's count says how many of that type the search left.
+  const searched = all.filter((c) => matchesQuery(state.callsQuery, c.number, nameFor(c.number), callLabel(c.type)));
+  renderCallChips(countKinds(searched));
+  const filtered = filterCalls(searched, state.callsKinds);
   const groups = groupByDay(filtered, (c) => c.ts);
   const rows = [];
+  const view = { header: CALL_COLUMNS.map((key) => CALL_COLUMN_LABELS[key]), groups: [] };
   for (const g of groups) {
-    rows.push(groupHeader('calls', g.bucket, g.items.length, renderCallsView, { cell: 6 }));
-    if (!isGroupOpen('calls', g.bucket)) continue;
+    const open = isGroupOpen('calls', g.bucket);
+    const shown = { title: g.bucket + ' (' + g.items.length + ')', open, rows: [] };
+    view.groups.push(shown);
+    rows.push(groupHeader('calls', g.bucket, g.items.length, renderCallsView, { cell: CALL_COLUMNS.length }));
+    if (!open) continue;
     g.items.forEach((c, i) => {
       const name = nameFor(c.number);
+      const cells = [String(i + 1), callLabel(c.type), name || '–', counterpart(c.number), callDuration(c.duration), formatTime(c.ts)];
+      shown.rows.push(cells);
       const tr = el('tr');
       tr.append(
-        el('td', 'slim', String(i + 1)),
-        el('td', c.type === 'missed' ? 'missed' : null, callLabel(c.type)),
-        el('td', name ? 'contact-name' : 'muted', name || '–'),
-        el('td', null, counterpart(c.number)),
-        el('td', null, callDuration(c.duration)),
-        el('td', null, formatTime(c.ts))
+        el('td', 'slim', cells[0]),
+        el('td', callKind(c.type) === 'missed' ? 'missed' : null, cells[1]),
+        el('td', name ? 'contact-name' : 'muted', cells[2]),
+        el('td', null, cells[3]),
+        el('td', null, cells[4]),
+        el('td', null, cells[5])
       );
+      // A dragged column can be narrower than its value: the full value stays readable on hover.
+      if (state.callsWidths) [...tr.children].forEach((td, n) => { td.title = cells[n]; });
       rows.push(tr);
     });
   }
+  state.callsView = view;
   $('callsBody').replaceChildren(...rows);
   show('callsTable', all.length > 0);
-  if (!all.length) $('callsEmpty').textContent = 'No calls yet. Calls on the child\'s phone appear here.';
-  else $('callsEmpty').textContent = filtered.length ? '' : 'No calls match your search.';
+  $('callsEmpty').textContent = callsEmptyText(all.length, searched.length, filtered.length, state.callsKinds);
+}
+
+// ---------- Calls: type filter, column widths, Copy table ----------
+
+function setupCallsTable() {
+  for (const chip of $('callsFilter').querySelectorAll('[data-kind]')) {
+    chip.addEventListener('click', () => {
+      const kind = chip.dataset.kind;
+      state.callsKinds = { ...state.callsKinds, [kind]: !state.callsKinds[kind] };
+      renderCallsView();
+    });
+  }
+  $('callsCopy').addEventListener('click', copyCallsTable);
+  $('callsResetCols').addEventListener('click', () => setCallWidths(null));
+  for (const grip of $('callsTable').querySelectorAll('.col-grip')) {
+    grip.addEventListener('pointerdown', (e) => startColumnDrag(grip, e));
+    grip.addEventListener('dblclick', () => fitCallColumn(grip.dataset.col));
+    grip.addEventListener('keydown', (e) => nudgeCallColumn(grip.dataset.col, e));
+  }
+  state.callsWidths = parseWidths(storeGet(CALL_WIDTHS_KEY));
+  applyCallWidths();
+}
+
+function renderCallChips(counts) {
+  for (const chip of $('callsFilter').querySelectorAll('[data-kind]')) {
+    const kind = chip.dataset.kind;
+    const on = state.callsKinds[kind] === true;
+    chip.classList.toggle('on', on);
+    chip.setAttribute('aria-pressed', String(on));
+    chip.querySelector('.n').textContent = String(counts[kind]);
+  }
+}
+
+async function copyCallsTable() {
+  const copy = tableCopy(state.callsView || { header: [], groups: [] });
+  if (!copy.rows) { showToast(copyMessage(0)); return; }
+  try {
+    const ok = await window.kavach.copyTable({ text: copy.text, html: copy.html });
+    showToast(ok ? copyMessage(copy.rows) : 'Could not copy');
+  } catch (e) {
+    log('copy table', e);
+    showToast('Could not copy');
+  }
+}
+
+// Default: the browser lays the columns out as before 1.21.0. After the first
+// drag the widths are the user's (fixed layout) until "Reset columns".
+function applyCallWidths() {
+  const table = $('callsTable');
+  const widths = state.callsWidths;
+  table.classList.toggle('fixed', !!widths);
+  for (const col of table.querySelectorAll('col')) {
+    const px = widths && widths[col.dataset.col];
+    col.style.width = px ? px + 'px' : '';
+  }
+  // Time has no width of its own: it takes what is left, and the table grows
+  // past the window (the panel then scrolls sideways) only when it has to.
+  table.style.width = widths ? 'max(calc(100% - 32px), ' + minTableWidth(widths) + 'px)' : '';
+  show('callsResetCols', !!widths);
+}
+
+function setCallWidths(widths) {
+  const hadWidths = !!state.callsWidths;
+  state.callsWidths = widths;
+  applyCallWidths();
+  storeSet(CALL_WIDTHS_KEY, widths ? serializeWidths(widths) : null);
+  if (hadWidths !== !!widths) renderCallsView(); // hover titles exist only with user widths
+}
+
+// The widths to start a change from: the user's, or the ones on screen now.
+function currentCallWidths() {
+  if (state.callsWidths) return { ...state.callsWidths };
+  const out = {};
+  for (const key of CALL_RESIZABLE) {
+    const th = $('callsTable').querySelector('th[data-col="' + key + '"]');
+    const width = th ? th.getBoundingClientRect().width : 0;
+    if (!width) return null; // the table is not on screen
+    out[key] = keepWidth(width); // as it is on screen: only the dragged column changes
+  }
+  return out;
+}
+
+function startColumnDrag(grip, e) {
+  if (e.button !== 0) return;
+  const widths = currentCallWidths();
+  if (!widths) return;
+  e.preventDefault();
+  const key = grip.dataset.col;
+  const startX = e.clientX;
+  const hadWidths = !!state.callsWidths;
+  let moved = null;
+  grip.setPointerCapture(e.pointerId);
+  grip.classList.add('dragging');
+  document.body.classList.add('col-resizing');
+  const move = (ev) => {
+    moved = { ...widths, [key]: clampWidth(widths[key] + ev.clientX - startX) };
+    state.callsWidths = moved;
+    applyCallWidths();
+  };
+  const end = () => {
+    grip.removeEventListener('pointermove', move);
+    grip.removeEventListener('pointerup', end);
+    grip.removeEventListener('pointercancel', end);
+    grip.classList.remove('dragging');
+    document.body.classList.remove('col-resizing');
+    // A press without a move changes nothing; a drag is saved once, when it ends.
+    if (moved) { state.callsWidths = hadWidths ? widths : null; setCallWidths(moved); }
+  };
+  grip.addEventListener('pointermove', move);
+  grip.addEventListener('pointerup', end);
+  grip.addEventListener('pointercancel', end);
+}
+
+// Double-click on a line: the column takes the width of its longest value on screen.
+function fitCallColumn(key) {
+  const widths = currentCallWidths();
+  if (!widths) return;
+  const table = $('callsTable');
+  const n = CALL_COLUMNS.indexOf(key) + 1;
+  const cells = [table.querySelector('th[data-col="' + key + '"]'),
+    ...table.querySelectorAll('tbody tr:not(.grp-row) td:nth-child(' + n + ')')];
+  const ctx = document.createElement('canvas').getContext('2d');
+  let widest = 0;
+  for (const cell of cells) {
+    if (!cell) continue;
+    const cs = getComputedStyle(cell);
+    ctx.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+    widest = Math.max(widest, ctx.measureText(cell.textContent).width);
+  }
+  setCallWidths({ ...widths, [key]: clampWidth(Math.ceil(widest) + 18) }); // 8 px padding each side + the line
+}
+
+// Keyboard: with a line focused, the arrow keys move it 10 px.
+function nudgeCallColumn(key, e) {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  const widths = currentCallWidths();
+  if (!widths) return;
+  e.preventDefault();
+  setCallWidths({ ...widths, [key]: clampWidth(widths[key] + (e.key === 'ArrowRight' ? 10 : -10)) });
 }
 
 // ---------- location + Locate now ----------

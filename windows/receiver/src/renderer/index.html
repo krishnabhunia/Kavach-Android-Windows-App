@@ -80,11 +80,29 @@
 
     <section id="panel-calls" class="panel" hidden>
       <div class="calls-bar">
+        <span class="muted">Show</span>
+        <div id="callsFilter" class="chips" role="group" aria-label="Call types to show">
+          <button type="button" class="chip-check on" data-kind="in" aria-pressed="true"><span class="box" aria-hidden="true"></span><span>Incoming (<span class="n">0</span>)</span></button>
+          <button type="button" class="chip-check on" data-kind="out" aria-pressed="true"><span class="box" aria-hidden="true"></span><span>Outgoing (<span class="n">0</span>)</span></button>
+          <button type="button" class="chip-check on" data-kind="missed" aria-pressed="true"><span class="box" aria-hidden="true"></span><span>Missed (<span class="n">0</span>)</span></button>
+        </div>
         <input id="callsSearch" class="search-box" type="search" placeholder="Search number" aria-label="Search calls">
+        <span class="spacer"></span>
+        <button id="callsResetCols" class="link" type="button" hidden>Reset columns</button>
+        <button id="callsCopy" class="icon-btn" type="button"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V6a2 2 0 0 1 2-2h9"></path></svg>Copy table</button>
       </div>
       <div id="callsEmpty" class="muted pad"></div>
+      <!-- The line between two headings can be dragged (col-grip). Time, the last column, takes the width that is left. -->
       <table id="callsTable" class="calls">
-        <thead><tr><th class="slim">SrNo.</th><th>Type</th><th>Contact Name</th><th>Number</th><th>Duration</th><th>Time</th></tr></thead>
+        <colgroup><col data-col="srno"><col data-col="type"><col data-col="name"><col data-col="number"><col data-col="duration"><col data-col="time"></colgroup>
+        <thead><tr>
+          <th class="slim" data-col="srno">SrNo.<span class="col-grip" data-col="srno" role="separator" aria-orientation="vertical" aria-label="Resize the SrNo. column" tabindex="0"></span></th>
+          <th data-col="type">Type<span class="col-grip" data-col="type" role="separator" aria-orientation="vertical" aria-label="Resize the Type column" tabindex="0"></span></th>
+          <th data-col="name">Contact Name<span class="col-grip" data-col="name" role="separator" aria-orientation="vertical" aria-label="Resize the Contact Name column" tabindex="0"></span></th>
+          <th data-col="number">Number<span class="col-grip" data-col="number" role="separator" aria-orientation="vertical" aria-label="Resize the Number column" tabindex="0"></span></th>
+          <th data-col="duration">Duration<span class="col-grip" data-col="duration" role="separator" aria-orientation="vertical" aria-label="Resize the Duration column" tabindex="0"></span></th>
+          <th data-col="time">Time</th>
+        </tr></thead>
         <tbody id="callsBody"></tbody>
       </table>
     </section>

@@ -239,7 +239,11 @@ td.grp-cell {
 }
 tr.grp-row:hover td.grp-cell { background: #e3ecfa; }
 .calls-bar {
-  padding: 8px 10px 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 8px 16px 0;
 }
 .search-box {
   margin-left: auto;
@@ -262,3 +266,53 @@ tr.grp-row:hover td.grp-cell { background: #e3ecfa; }
   margin-left: 6px;
 }
 .t-num { margin-left: 0; margin-top: 1px; }
+
+/* --- Calls: type filter chips, Copy table, draggable column lines (1.21.0) --- */
+.chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.chip-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid #BDBAB2;
+  border-radius: 16px;
+  padding: 4px 12px 4px 8px;
+  background: #fff;
+  color: var(--muted);
+  font-size: 13px;
+}
+.chip-check .box {
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--blue);
+  border-radius: 4px;
+  background: #fff;
+  color: #fff;
+  font-size: 11px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.chip-check.on { background: #E8EDF7; border-color: var(--blue); color: var(--blue); }
+.chip-check.on .box { background: var(--blue); }
+.chip-check.on .box::after { content: '\2713'; }
+.chip-check:focus-visible, .col-grip:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.icon-btn { display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px; }
+
+table.calls th { position: relative; }
+.col-grip {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+}
+.col-grip:hover, .col-grip.dragging { background: linear-gradient(90deg, transparent 5px, var(--blue) 5px); }
+/* While a line is dragged the pointer keeps its shape and no text gets selected. */
+body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-select: none !important; }
+/* Once a column was dragged the widths are the user's: fixed layout, long values end in "...". */
+table.calls.fixed { table-layout: fixed; }
+table.calls.fixed th, table.calls.fixed td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+table.calls.fixed th.slim, table.calls.fixed td.slim { width: auto; }

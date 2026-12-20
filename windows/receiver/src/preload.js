@@ -6,6 +6,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('kavach', {
   getConfig: () => ipcRenderer.invoke('config:get'),
   copyText: (text) => ipcRenderer.invoke('clip:write', String(text)),
+  copyTable: (table) => ipcRenderer.invoke('clip:writeTable', { text: String(table.text), html: String(table.html) }),
   version: () => ipcRenderer.invoke('app:version'),
   checkUpdate: () => ipcRenderer.invoke('update:check'),
   applyUpdate: () => ipcRenderer.invoke('update:apply'),

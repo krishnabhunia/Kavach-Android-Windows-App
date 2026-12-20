@@ -1,18 +1,17 @@
 name: Claude Kavach - build and release
 
-# Claude's build-and-release workflow. Everything Claude maintains lives under
-# the top-level Claude/ folder; a parallel folder (e.g. ChatGPT/) is maintained
-# separately with its own workflow, so the two never conflict. This workflow is
-# scoped to Claude/** and publishes namespaced tags (claude-v<version>).
+# Claude's build-and-release workflow. The app lives at the repo root (android/,
+# windows/, firebase/, scripts/, docs/, VERSION); until 20 Dec 2026 it lived under
+# a top-level  folder. It publishes namespaced tags (claude-v<version>).
 #
 # One workflow for every platform and every check (project standard: one single
-# CI pipeline). It checks the Claude/ folder (structure, Firestore rules) and builds whatever code
+# CI pipeline). It checks the repo (structure, Firestore rules) and builds whatever code
 # exists - Android (Kavach Kid, Kavach Family) and Windows (Kavach Desktop);
 # macOS is skipped until a macOS app exists - and leaves exactly ONE artifact:
 #   Kavach_Claude_<version>.zip  ->  Android/  portable/  windows-x64/  (macOS/ later)
 # portable/ holds the no-install exe; windows-x64/ holds the 64-bit installer.
 # Each file inside is named <App>_<version>. All Kavach apps share ONE version,
-# Claude/VERSION: any change bumps it, and every app is rebuilt with it.
+# VERSION: any change bumps it, and every app is rebuilt with it.
 #
 # Pull requests produce a beta (Kavach_Claude_<version>-beta.<run>).
 # A push to main produces the release and publishes GitHub Release claude-v<version>,
@@ -39,12 +38,28 @@ name: Claude Kavach - build and release
 on:
   pull_request:
     paths:
-      - "Claude/**"
+      - "android/**"
+      - "windows/**"
+      - "firebase/**"
+      - "scripts/**"
+      - "docs/**"
+      - "VERSION"
+      - "README.md"
+      - "firebase.json"
+      - ".firebaserc"
       - ".github/workflows/claude-release.yml"
   push:
     branches: [main]
     paths:
-      - "Claude/**"
+      - "android/**"
+      - "windows/**"
+      - "firebase/**"
+      - "scripts/**"
+      - "docs/**"
+      - "VERSION"
+      - "README.md"
+      - "firebase.json"
+      - ".firebaserc"
       - ".github/workflows/claude-release.yml"
   workflow_dispatch:
 
@@ -66,9 +81,9 @@ jobs:
       - uses: actions/checkout@v7
       - id: v
         run: |
-          BASE=$(tr -d ' \r\n' < Claude/VERSION)
+          BASE=$(tr -d ' \r\n' < VERSION)
           if ! echo "$BASE" | grep -Eq '^[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
-            echo "::error::Claude/VERSION must be x.y or x.y.z, got '$BASE'"; exit 1
+            echo "::error::VERSION must be x.y or x.y.z, got '$BASE'"; exit 1
           fi
           if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
             NAME="$BASE"; REL=true
@@ -81,7 +96,7 @@ jobs:
           echo "Claude Kavach $NAME (release: $REL)"
 
   # The two checks below were the separate workflow "claude-validate" until 13 Dec 2026. One pipeline runs
-  # everything now (project standard: one single CI pipeline), so a change under Claude/ starts one run, not two.
+  # everything now (project standard: one single CI pipeline), so a change to the app starts one run, not two.
   # As before, the build and the release do not wait for them; a failed check still fails the run.
   structure:
     runs-on: ubuntu-latest
@@ -91,7 +106,7 @@ jobs:
       - name: Required files present
         run: |
           set -e
-          required="Claude/README.md Claude/docs/DESIGN.md Claude/docs/DATA_MODEL.md Claude/docs/SECURITY.md Claude/firebase.json Claude/firebase/firestore.rules Claude/firebase/firestore.indexes.json Claude/android/sender/README.md Claude/android/receiver/README.md Claude/windows/receiver/README.md"
+          required="README.md docs/DESIGN.md docs/DATA_MODEL.md docs/SECURITY.md firebase.json firebase/firestore.rules firebase/firestore.indexes.json android/sender/README.md android/receiver/README.md windows/receiver/README.md"
           for f in $required; do
             if [ -f "$f" ]; then
               echo "ok: $f"
@@ -103,12 +118,12 @@ jobs:
 
       - name: JSON files are valid
         run: |
-          python3 -c "import json; json.load(open('Claude/firebase/firestore.indexes.json')); print('firestore.indexes.json: valid JSON')"
-          python3 -c "import json; json.load(open('Claude/firebase.json')); print('firebase.json: valid JSON')"
+          python3 -c "import json; json.load(open('firebase/firestore.indexes.json')); print('firestore.indexes.json: valid JSON')"
+          python3 -c "import json; json.load(open('firebase.json')); print('firebase.json: valid JSON')"
 
       - name: Firestore rules header present
         run: |
-          if grep -q "rules_version" Claude/firebase/firestore.rules; then
+          if grep -q "rules_version" firebase/firestore.rules; then
             echo "firestore.rules: rules_version present"
           else
             echo "firestore.rules: rules_version missing"
@@ -117,15 +132,15 @@ jobs:
 
       - name: One shared version for every app
         run: |
-          V=$(tr -d ' \r\n' < Claude/VERSION)
-          echo "$V" | grep -Eq '^[0-9]+\.[0-9]+(\.[0-9]+)?$' || { echo "Claude/VERSION must be x.y or x.y.z, got '$V'"; exit 1; }
+          V=$(tr -d ' \r\n' < VERSION)
+          echo "$V" | grep -Eq '^[0-9]+\.[0-9]+(\.[0-9]+)?$' || { echo "VERSION must be x.y or x.y.z, got '$V'"; exit 1; }
           SEMVER=$V; [ "$(echo "$V" | tr -cd '.' | wc -c)" = "1" ] && SEMVER="$V.0"
-          P=$(python3 -c "import json; print(json.load(open('Claude/windows/receiver/package.json'))['version'])")
+          P=$(python3 -c "import json; print(json.load(open('windows/receiver/package.json'))['version'])")
           if [ "$P" != "$SEMVER" ]; then
-            echo "Kavach Desktop package.json version $P does not match Claude/VERSION $V - run 'npm run sync-version' in Claude/windows/receiver"; exit 1
+            echo "Kavach Desktop package.json version $P does not match VERSION $V - run 'npm run sync-version' in windows/receiver"; exit 1
           fi
-          for g in Claude/android/sender/app/build.gradle.kts Claude/android/receiver/app/build.gradle.kts; do
-            grep -q 'versionName = kavachVersion' "$g" || { echo "$g must take versionName from Claude/VERSION"; exit 1; }
+          for g in android/sender/app/build.gradle.kts android/receiver/app/build.gradle.kts; do
+            grep -q 'versionName = kavachVersion' "$g" || { echo "$g must take versionName from VERSION"; exit 1; }
           done
           echo "All apps share version $V"
 
@@ -134,25 +149,25 @@ jobs:
           # The feed the release job writes must pass the apps' own update code.
           # Control: a feed that points at any other repo must be refused.
           set -e
-          V=$(tr -d ' \r\n' < Claude/VERSION)
+          V=$(tr -d ' \r\n' < VERSION)
           mkdir -p "$RUNNER_TEMP/feed"
           for f in "KavachKid_$V.apk" "KavachFamily_$V.apk" "KavachDesktop_Setup_$V.exe" "KavachDesktop_$V.exe"; do
             echo "$f" > "$RUNNER_TEMP/feed/$f"
           done
-          python3 Claude/scripts/make_update_feed.py "$V" "$RUNNER_TEMP/feed" "${{ github.repository }}" > /dev/null
-          node Claude/scripts/check_update_feed.js "$RUNNER_TEMP/feed/latest.json" "$V"
-          python3 Claude/scripts/make_update_feed.py "$V" "$RUNNER_TEMP/feed" "someone-else/another-repo" > /dev/null
-          if node Claude/scripts/check_update_feed.js "$RUNNER_TEMP/feed/latest.json" "$V"; then
+          python3 scripts/make_update_feed.py "$V" "$RUNNER_TEMP/feed" "${{ github.repository }}" > /dev/null
+          node scripts/check_update_feed.js "$RUNNER_TEMP/feed/latest.json" "$V"
+          python3 scripts/make_update_feed.py "$V" "$RUNNER_TEMP/feed" "someone-else/another-repo" > /dev/null
+          if node scripts/check_update_feed.js "$RUNNER_TEMP/feed/latest.json" "$V"; then
             echo "::error::A feed pointing at another repo was accepted"; exit 1
           fi
           echo "A feed pointing at another repo is refused, as it must be."
-          bash -n Claude/scripts/publish_release.sh
+          bash -n scripts/publish_release.sh
 
   firestore-rules:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: Claude/firebase/test
+        working-directory: firebase/test
     steps:
       - uses: actions/checkout@v7
 
@@ -165,7 +180,7 @@ jobs:
         with:
           node-version: "26"
           cache: npm
-          cache-dependency-path: Claude/firebase/test/package-lock.json
+          cache-dependency-path: firebase/test/package-lock.json
 
       - name: Install
         run: npm ci
@@ -188,7 +203,7 @@ jobs:
             package: com.krishna.kavach.family
     defaults:
       run:
-        working-directory: Claude/android/${{ matrix.dir }}
+        working-directory: android/${{ matrix.dir }}
     env:
       GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
       KAVACH_KEYSTORE_BASE64: ${{ secrets.KAVACH_KEYSTORE_BASE64 }}
@@ -276,7 +291,7 @@ jobs:
           echo "$BADGING" | grep -E "^package:"
           VER=$(echo "$BADGING" | sed -nE "s/^package:.* versionName='([^']+)'.*/\1/p")
           if [ "$VER" != "${{ needs.version.outputs.base }}" ]; then
-            echo "::error::APK versionName '$VER' does not match Claude/VERSION '${{ needs.version.outputs.base }}'"; exit 1
+            echo "::error::APK versionName '$VER' does not match VERSION '${{ needs.version.outputs.base }}'"; exit 1
           fi
           echo "--- apksigner verify ---"
           CERTS=$("$BT/apksigner" verify --verbose --print-certs "$APK")
@@ -301,7 +316,7 @@ jobs:
     runs-on: windows-latest
     defaults:
       run:
-        working-directory: Claude/windows/receiver
+        working-directory: windows/receiver
         shell: bash
     steps:
       - uses: actions/checkout@v7
@@ -310,7 +325,7 @@ jobs:
         with:
           node-version: "26"
           cache: npm
-          cache-dependency-path: Claude/windows/receiver/package-lock.json
+          cache-dependency-path: windows/receiver/package-lock.json
 
       - name: Install
         run: npm ci
@@ -461,8 +476,8 @@ jobs:
         uses: actions/checkout@v7
         with:
           sparse-checkout: |
-            Claude/scripts
-            Claude/windows/receiver/src/shared
+            scripts
+            windows/receiver/src/shared
           path: src
 
       - name: Download bundle
@@ -477,5 +492,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          bash src/Claude/scripts/publish_release.sh "${{ needs.version.outputs.base }}" \
+          bash src/scripts/publish_release.sh "${{ needs.version.outputs.base }}" \
             "${{ github.repository }}" "${{ github.sha }}" bundle
