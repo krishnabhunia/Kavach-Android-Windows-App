@@ -115,7 +115,7 @@ test('no app, script or workflow reads the retired kavach-releases repo', () => 
     path.join(claude, 'windows', 'receiver', 'src'),
     path.join(claude, 'android'),
     path.join(claude, 'scripts'),
-    path.join(claude, '..', '.github', 'workflows', 'claude-release.yml')
+    path.join(claude, '.github', 'workflows', 'claude-release.yml') // `claude` is the repo root since the app left Claude/
   ];
   const skipDir = new Set(['node_modules', 'build', '.gradle', 'dist', 'test', 'androidTest']);
   const hits = [];
