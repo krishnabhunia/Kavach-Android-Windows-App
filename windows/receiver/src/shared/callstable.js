@@ -1,72 +1,40 @@
 'use strict';
 
-/**
- * Rules for the Calls table of Kavach Desktop, shared with the tests:
- * the call-type filter, the column widths and what "Copy table" copies.
- * No DOM here; app.js draws from these.
- */
+const { callLabel } = require('./format.js');
 
 // ---------- call-type filter ----------
 
-const KINDS = ['in', 'out', 'missed'];
-const KIND_LABELS = { in: 'Incoming', out: 'Outgoing', missed: 'Missed' };
+const FILTER_TYPES = ['in', 'out', 'missed'];
 
-/**
- * The filter a call belongs to. Every call is in exactly one, so the three
- * counts add up to the total: an incoming call that was answered is "in", a
- * call that was made is "out", and every call that was not answered (missed,
- * rejected, blocked, voicemail) or has an unknown type is "missed". The Type
- * column still shows the exact word.
- */
+// Other types retain their own display labels in All calls.
 function callKind(type) {
-  if (type === 'in') return 'in';
-  if (type === 'out') return 'out';
-  return 'missed';
+  return FILTER_TYPES.includes(type) ? type : 'other';
 }
 
-function allKinds() {
-  return { in: true, out: true, missed: true };
-}
-
-function countKinds(calls) {
-  const n = { in: 0, out: 0, missed: 0 };
-  for (const c of calls || []) n[callKind(c && c.type)] += 1;
-  return n;
-}
-
-/** The calls whose filter is ticked; input order kept. */
-function filterCalls(calls, ticked) {
-  const on = ticked || {};
-  return (calls || []).filter((c) => on[callKind(c && c.type)] === true);
-}
-
-function isAllTicked(ticked) {
-  return KINDS.every((k) => ticked && ticked[k] === true);
-}
-
-function isNoneTicked(ticked) {
-  return KINDS.every((k) => !(ticked && ticked[k] === true));
-}
-
-/** The line shown instead of rows, or '' when there are rows. */
-function emptyText(total, searched, shown, ticked) {
-  if (!total) return 'No calls yet. Calls on the child\'s phone appear here.';
-  if (shown) return '';
-  if (!searched) return 'No calls match your search.';
-  if (isNoneTicked(ticked)) return 'Tick Incoming, Outgoing or Missed to see calls.';
-  return 'No calls of the ticked types.';
+function filterCalls(calls, kind = 'all', query = '', nameFor = () => '') {
+  if (kind !== 'all' && !FILTER_TYPES.includes(kind)) return [];
+  const needle = query.trim().toLowerCase();
+  // A partial number may cross formatting boundaries. Keep all digits, including country codes.
+  const digits = /^[+\d().\s-]+$/.test(needle) ? needle.replace(/\D/g, '') : '';
+  return (calls || []).filter((call) => {
+    if (kind !== 'all' && kind !== call.type) return false;
+    if (!needle) return true;
+    const number = String(call.number || '');
+    return number.toLowerCase().includes(needle) ||
+      (digits && number.replace(/\D/g, '').includes(digits)) ||
+      String(nameFor(number) || '').toLowerCase().includes(needle) ||
+      String(callLabel(call.type)).toLowerCase().includes(needle);
+  });
 }
 
 // ---------- column widths ----------
 
-// The last column (Time) has no line to drag: it takes the width that is left.
 const COLUMNS = ['srno', 'type', 'name', 'number', 'duration', 'time'];
-const RESIZABLE = COLUMNS.slice(0, -1);
 const COLUMN_LABELS = { srno: 'SrNo.', type: 'Type', name: 'Contact Name', number: 'Number', duration: 'Duration', time: 'Time' };
 const MIN_WIDTH = 60;      // the narrowest a column can be dragged or fitted to
-const KEPT_MIN_WIDTH = 40; // a column the browser laid out narrower than 60 px (SrNo.) keeps that width until it is dragged
+const KEPT_MIN_WIDTH = 40; // keep narrower existing widths (e.g. SrNo.) until dragged
 const MAX_WIDTH = 1200;
-const LAST_MIN_WIDTH = 150;
+const LEGACY_TIME_WIDTH = 150; // 1.21.0 reserved this much space for Time without saving it
 
 /** The width a drag, a double-click or the arrow keys may set. */
 function clampWidth(px) {
@@ -82,19 +50,15 @@ function keepWidth(px) {
   return Math.min(MAX_WIDTH, Math.max(KEPT_MIN_WIDTH, n));
 }
 
-/**
- * Saved widths ({ srno: 64, ... } as JSON) or null. Null means "default
- * widths": anything missing, damaged or out of range is treated as never saved,
- * so a bad value can never hide a column.
- */
+/** Preserve all five saved widths from 1.21.0. Malformed saves use the default layout. */
 function parseWidths(json) {
   if (typeof json !== 'string' || !json) return null;
   let raw;
   try { raw = JSON.parse(json); } catch (_) { return null; }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const out = {};
-  for (const key of RESIZABLE) {
-    const n = Number(raw[key]);
+  for (const key of COLUMNS) {
+    const n = key === 'time' && raw.time === undefined ? LEGACY_TIME_WIDTH : raw[key];
     if (!Number.isFinite(n) || n < KEPT_MIN_WIDTH || n > MAX_WIDTH) return null;
     out[key] = Math.round(n);
   }
@@ -103,19 +67,17 @@ function parseWidths(json) {
 
 function serializeWidths(widths) {
   const out = {};
-  for (const key of RESIZABLE) out[key] = keepWidth(widths[key]);
+  for (const key of COLUMNS) out[key] = keepWidth(widths[key]);
   return JSON.stringify(out);
 }
 
-/** Narrowest the table may be with these widths: the five set columns + Time. */
 function minTableWidth(widths) {
-  return RESIZABLE.reduce((sum, key) => sum + keepWidth(widths[key]), LAST_MIN_WIDTH);
+  return COLUMNS.reduce((sum, key) => sum + keepWidth(widths[key]), 0);
 }
 
 // ---------- Copy table ----------
 
-// One cell on one line: a tab or a line break inside a value would move the
-// rest of the row into the wrong cells.
+// A tab or a line break inside a value would move the rest of the row into the wrong cells.
 function cellText(value) {
   return String(value == null ? '' : value).replace(/[\t\r\n]+/g, ' ').trim();
 }
@@ -125,50 +87,33 @@ function escapeHtml(text) {
 }
 
 /**
- * What "Copy table" copies: exactly what is on screen. The heading row, then
- * for every day group its title and, when the group is open, its rows.
- *
- * view = { header: [..6], groups: [{ title, open, rows: [[..6], ...] }] }
- * Returns { text, html, rows }:
- *   text - tab-separated lines, for Notepad, chats and mail;
- *   html - the same as a table whose cells are marked as text, which Excel
- *          takes first: a number such as +919000011111 keeps its "+" and a
- *          name that starts with "=" is not run as a formula;
- *   rows - how many call rows were copied (titles and the heading not counted).
+ * The renderer supplies full cell values for the expanded call rows in display order.
+ * Use the same six columns in tab-separated text and HTML, with text formatting for Excel.
  */
 function tableCopy(view) {
-  const header = (view && view.header || []).map(cellText);
-  const groups = view && view.groups || [];
+  if (!view || !view.length) return { text: '', html: '', rows: 0 };
+  const header = COLUMNS.map((key) => COLUMN_LABELS[key]);
   const lines = [header.join('\t')];
   const td = (text, tag = 'td') =>
     '<' + tag + ' style="mso-number-format:\'\\@\'">' + escapeHtml(text) + '</' + tag + '>';
   const html = ['<table>', '<tr>' + header.map((h) => td(h, 'th')).join('') + '</tr>'];
-  let rows = 0;
-  for (const g of groups) {
-    const title = cellText(g.title);
-    lines.push(title);
-    html.push('<tr><td colspan="' + Math.max(1, header.length) + '" style="mso-number-format:\'\\@\'"><b>' +
-      escapeHtml(title) + '</b></td></tr>');
-    if (!g.open) continue;
-    for (const row of g.rows || []) {
-      const cells = row.map(cellText);
-      lines.push(cells.join('\t'));
-      html.push('<tr>' + cells.map((c) => td(c)).join('') + '</tr>');
-      rows += 1;
-    }
+  for (const row of view) {
+    const cells = COLUMNS.map((_, i) => cellText(row[i]));
+    lines.push(cells.join('\t'));
+    html.push('<tr>' + cells.map((c) => td(c)).join('') + '</tr>');
   }
   html.push('</table>');
-  return { text: lines.join('\r\n'), html: html.join(''), rows };
+  return { text: lines.join('\r\n'), html: html.join(''), rows: view.length };
 }
 
 function copyMessage(rows) {
   if (!rows) return 'Nothing to copy · open a day or change the filter';
-  return '✓ Copied ' + rows + (rows === 1 ? ' call' : ' calls') + ' · paste into Excel with Ctrl+V';
+  return '✓ Copied ' + rows + (rows === 1 ? ' call' : ' calls') + ' with headers';
 }
 
 module.exports = {
-  KINDS, KIND_LABELS, callKind, allKinds, countKinds, filterCalls, isAllTicked, isNoneTicked, emptyText,
-  COLUMNS, RESIZABLE, COLUMN_LABELS, MIN_WIDTH, KEPT_MIN_WIDTH, MAX_WIDTH, LAST_MIN_WIDTH,
+  callKind, filterCalls,
+  COLUMNS, COLUMN_LABELS, MIN_WIDTH, MAX_WIDTH,
   clampWidth, keepWidth, parseWidths, serializeWidths, minTableWidth,
   cellText, tableCopy, copyMessage
 };

@@ -79,32 +79,66 @@
     </section>
 
     <section id="panel-calls" class="panel" hidden>
+      <svg aria-hidden="true" width="0" height="0" style="position:absolute">
+        <defs>
+          <path id="callHandset" d="M7.2 3H4a1.4 1.4 0 0 0-1.4 1.5c.2 8.2 8.3 16.5 16.8 16.9a1.5 1.5 0 0 0 1.6-1.5v-3.1a1.6 1.6 0 0 0-1.2-1.5L16 14a1.6 1.6 0 0 0-1.6.4l-1.6 1.5a16.2 16.2 0 0 1-4.9-4.8l1.6-1.7a1.5 1.5 0 0 0 .3-1.6L8.6 4A1.6 1.6 0 0 0 7.2 3Z"/>
+        </defs>
+      </svg>
+      <template id="otherCallIcon">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M7.5 12h.2m4.2 0h.2m4.2 0h.2"/></svg>
+      </template>
       <div class="calls-bar">
-        <span class="muted">Show</span>
-        <div id="callsFilter" class="chips" role="group" aria-label="Call types to show">
-          <button type="button" class="chip-check on" data-kind="in" aria-pressed="true"><span class="box" aria-hidden="true"></span><span>Incoming (<span class="n">0</span>)</span></button>
-          <button type="button" class="chip-check on" data-kind="out" aria-pressed="true"><span class="box" aria-hidden="true"></span><span>Outgoing (<span class="n">0</span>)</span></button>
-          <button type="button" class="chip-check on" data-kind="missed" aria-pressed="true"><span class="box" aria-hidden="true"></span><span>Missed (<span class="n">0</span>)</span></button>
+        <div id="callsFilter" role="group" aria-label="Call type">
+          <button type="button" data-kind="all" aria-pressed="true">All calls</button>
+          <button type="button" data-kind="in" aria-pressed="false">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#callHandset"/><path d="M21 3l-7 7m0-6v6h6"/></svg>Incoming
+          </button>
+          <button type="button" data-kind="out" aria-pressed="false">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#callHandset"/><path d="M14 10l7-7m-6 0h6v6"/></svg>Outgoing
+          </button>
+          <button type="button" data-kind="missed" aria-pressed="false">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#callHandset"/><path d="M14.5 3.5l6 6m0-6-6 6"/></svg>Missed
+          </button>
         </div>
-        <input id="callsSearch" class="search-box" type="search" placeholder="Search number" aria-label="Search calls">
-        <span class="spacer"></span>
-        <button id="callsResetCols" class="link" type="button" hidden>Reset columns</button>
-        <button id="callsCopy" class="icon-btn" type="button"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V6a2 2 0 0 1 2-2h9"></path></svg>Copy table</button>
+        <label class="calls-search">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+          <input id="callsSearch" type="search" placeholder="Search name, number or type" aria-label="Search name, number or type">
+        </label>
+        <button id="callsCopy" class="primary" type="button" disabled title="Copy headers and all matching calls in expanded groups">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/></svg>
+          Copy table<span id="callsCopyCount">0</span>
+        </button>
       </div>
-      <div id="callsEmpty" class="muted pad"></div>
-      <!-- The line between two headings can be dragged (col-grip). Time, the last column, takes the width that is left. -->
-      <table id="callsTable" class="calls">
-        <colgroup><col data-col="srno"><col data-col="type"><col data-col="name"><col data-col="number"><col data-col="duration"><col data-col="time"></colgroup>
-        <thead><tr>
-          <th class="slim" data-col="srno">SrNo.<span class="col-grip" data-col="srno" role="separator" aria-orientation="vertical" aria-label="Resize the SrNo. column" tabindex="0"></span></th>
-          <th data-col="type">Type<span class="col-grip" data-col="type" role="separator" aria-orientation="vertical" aria-label="Resize the Type column" tabindex="0"></span></th>
-          <th data-col="name">Contact Name<span class="col-grip" data-col="name" role="separator" aria-orientation="vertical" aria-label="Resize the Contact Name column" tabindex="0"></span></th>
-          <th data-col="number">Number<span class="col-grip" data-col="number" role="separator" aria-orientation="vertical" aria-label="Resize the Number column" tabindex="0"></span></th>
-          <th data-col="duration">Duration<span class="col-grip" data-col="duration" role="separator" aria-orientation="vertical" aria-label="Resize the Duration column" tabindex="0"></span></th>
-          <th data-col="time">Time</th>
-        </tr></thead>
-        <tbody id="callsBody"></tbody>
-      </table>
+      <div id="callsScroll" role="region" aria-label="Call history" tabindex="0">
+        <table id="callsTable" class="calls" aria-label="Calls by date">
+          <colgroup><col data-col="srno"><col data-col="type"><col data-col="name"><col data-col="number"><col data-col="duration"><col data-col="time"></colgroup>
+          <thead><tr>
+            <th scope="col" data-col="srno">SrNo.<span class="col-grip" data-col="srno" role="separator" aria-orientation="vertical" aria-label="Resize SrNo." tabindex="0"></span></th>
+            <th scope="col" data-col="type">Type<span class="col-grip" data-col="type" role="separator" aria-orientation="vertical" aria-label="Resize Type" tabindex="0"></span></th>
+            <th scope="col" data-col="name">Contact Name<span class="col-grip" data-col="name" role="separator" aria-orientation="vertical" aria-label="Resize Contact Name" tabindex="0"></span></th>
+            <th scope="col" data-col="number">Number<span class="col-grip" data-col="number" role="separator" aria-orientation="vertical" aria-label="Resize Number" tabindex="0"></span></th>
+            <th scope="col" data-col="duration">Duration<span class="col-grip" data-col="duration" role="separator" aria-orientation="vertical" aria-label="Resize Duration" tabindex="0"></span></th>
+            <th scope="col" data-col="time">Time<span class="col-grip" data-col="time" role="separator" aria-orientation="vertical" aria-label="Resize Time" tabindex="0"></span></th>
+          </tr></thead>
+          <tbody id="callsBody"></tbody>
+        </table>
+        <div class="calls-empty">
+          <div id="callsEmpty" role="status"></div>
+          <button id="callsRecover" class="link" type="button" hidden></button>
+        </div>
+      </div>
+      <div class="calls-footer">
+        <span id="callsCount" role="status"></span>
+        <span class="calls-hint">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3v18M15 3v18M2 12h5m-5 0 3-3m-3 3 3 3m17-3h-5m5 0-3-3m3 3-3 3"/></svg>
+          Drag a divider to resize<span> · Double-click to fit</span>
+        </span>
+        <button id="callsResetCols" type="button">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v6h6M3.8 9a8.6 8.6 0 1 1 .4 7"/></svg>
+          Reset widths
+        </button>
+      </div>
+      <div id="callsGuide" aria-hidden="true" hidden><span></span></div>
     </section>
 
     <section id="panel-location" class="panel" hidden>
