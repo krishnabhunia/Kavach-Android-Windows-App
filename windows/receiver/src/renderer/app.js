@@ -1297,7 +1297,10 @@ function setupCallsTable() {
   new ResizeObserver(() => {
     for (const grip of $('callsTable').querySelectorAll('.col-grip')) {
       const width = grip.parentElement.offsetWidth;
-      if (width) grip.setAttribute('aria-valuenow', width);
+      if (width) {
+        grip.setAttribute('aria-valuemin', Math.min(MIN_WIDTH, width));
+        grip.setAttribute('aria-valuenow', width);
+      }
     }
   }).observe($('callsTable'));
 }
@@ -1356,7 +1359,7 @@ function startColumnDrag(grip, e) {
   document.body.classList.add('col-resizing');
   const move = (ev) => {
     if (ev.pointerId !== e.pointerId) return;
-    const px = clampWidth(widths[key] + ev.clientX - e.clientX);
+    const px = clampWidth(widths[key] + ev.clientX - e.clientX, widths[key]);
     state.callsWidths = { ...widths, [key]: px };
     applyCallWidths();
     const edge = grip.parentElement.getBoundingClientRect().right;
@@ -1415,7 +1418,7 @@ function nudgeCallColumn(key, e) {
   if (!widths) return;
   e.preventDefault();
   const delta = (e.shiftKey ? 25 : 8) * (e.key === 'ArrowRight' ? 1 : -1);
-  setCallWidths({ ...widths, [key]: clampWidth(widths[key] + delta) });
+  setCallWidths({ ...widths, [key]: clampWidth(widths[key] + delta, widths[key]) });
 }
 
 // ---------- location + Locate now ----------

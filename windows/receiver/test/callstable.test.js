@@ -42,6 +42,14 @@ test('name and type searches are case-insensitive and intersect the active filte
   assert.deepEqual(filterCalls(CALLS, 'missed', '   '), [CALLS[1]]);
 });
 
+test('number search includes the displayed fallback when the phone withheld its number', () => {
+  const unknown = call('missed', '');
+  const records = [unknown, call('in')];
+  assert.deepEqual(filterCalls(records, 'all', 'Unknown number'), [unknown]);
+  assert.deepEqual(filterCalls(records, 'missed', 'unknown'), [unknown]);
+  assert.deepEqual(filterCalls(records, 'in', 'Unknown number'), []);
+});
+
 test('numeric search works across separators, including partial numbers and country codes', () => {
   for (const query of ['90000 22222', '000022', '+91(90000)-22222', '90000.22222']) {
     assert.deepEqual(filterCalls(CALLS, 'in', query), [CALLS[4]], query);
@@ -51,7 +59,7 @@ test('numeric search works across separators, including partial numbers and coun
   assert.deepEqual(filterCalls(CALLS, 'all', '()'), []);
 });
 
-test('a column never gets narrower than 60 px or absurdly wide', () => {
+test('new column sizes are bounded by 60 and 1200 pixels', () => {
   assert.equal(MIN_WIDTH, 60);
   assert.equal(clampWidth(10), 60);
   assert.equal(clampWidth(-500), 60);
@@ -74,6 +82,13 @@ test('upgrading from five saved widths preserves them and supplies a size for Ti
   const migrated = parseWidths(JSON.stringify(OLD_WIDTHS));
   assert.deepEqual(migrated, { ...OLD_WIDTHS, time: 150 });
   assert.deepEqual(parseWidths(serializeWidths(migrated)), migrated);
+});
+
+test('resizing a legacy narrow column to the left cannot make it wider', () => {
+  const { srno } = parseWidths(JSON.stringify(OLD_WIDTHS));
+  assert.equal(clampWidth(srno - 8, srno), srno);
+  assert.equal(clampWidth(srno + 1, srno), srno + 1);
+  assert.equal(clampWidth(50, 130), MIN_WIDTH);
 });
 
 test('all six column widths round trip and Time contributes to the total', () => {

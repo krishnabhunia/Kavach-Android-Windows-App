@@ -1,6 +1,6 @@
 'use strict';
 
-const { callLabel } = require('./format.js');
+const { callLabel, counterpart } = require('./format.js');
 
 // ---------- call-type filter ----------
 
@@ -20,7 +20,7 @@ function filterCalls(calls, kind = 'all', query = '', nameFor = () => '') {
     if (kind !== 'all' && kind !== call.type) return false;
     if (!needle) return true;
     const number = String(call.number || '');
-    return number.toLowerCase().includes(needle) ||
+    return counterpart(number).toLowerCase().includes(needle) ||
       (digits && number.replace(/\D/g, '').includes(digits)) ||
       String(nameFor(number) || '').toLowerCase().includes(needle) ||
       String(callLabel(call.type)).toLowerCase().includes(needle);
@@ -37,10 +37,12 @@ const MAX_WIDTH = 1200;
 const LEGACY_TIME_WIDTH = 150; // 1.21.0 reserved this much space for Time without saving it
 
 /** The width a drag, a double-click or the arrow keys may set. */
-function clampWidth(px) {
+function clampWidth(px, current = MIN_WIDTH) {
   const n = Math.round(Number(px));
   if (!Number.isFinite(n)) return MIN_WIDTH;
-  return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, n));
+  // A legacy narrow column must not grow when the user drags it to the left.
+  const minimum = Math.min(MIN_WIDTH, keepWidth(current));
+  return Math.min(MAX_WIDTH, Math.max(minimum, n));
 }
 
 /** A width taken over as it is on screen (the columns that were not dragged) or read back from a save. */
