@@ -176,3 +176,29 @@ test('arcPoints bends between the two pings and ends exactly on them', () => {
   assert.deepEqual(arcPoints(a, { lat: 'x' }), []);
   assert.deepEqual(arcPoints(null, b), []);
 });
+
+// Codex review on PR #80: a Locate now that joined the running trail was lost
+// once the 20-fix feed rolled past it, and after Stop it turned the trip into a jump.
+test('Q3: a Locate now that joined the trail stays after it leaves the feed', () => {
+  const before = [0, 1, 2].map((m) => fix('t' + m, m, { cmdId: 'trk', track: true }));
+  const loc = fix('loc', 3, { cmdId: 'locX' });
+  const first = buildMapModel(newestFirst([...before, loc]), { cmdId: 'trk', active: true, points: before });
+  assert.deepEqual(first.joined.map((f) => f.id), ['loc'], 'the caller is told which fix joined');
+  // 25 more tracked points: the 20-fix feed no longer holds loc; the caller hands it back.
+  const after = Array.from({ length: 25 }, (_, i) => fix('u' + i, 4 + i, { cmdId: 'trk', track: true }));
+  const all = [...before, ...after];
+  const feed = newestFirst(all).slice(0, 20);
+  const m = buildMapModel(feed, { cmdId: 'trk', active: true, points: [...all, ...first.joined] });
+  assert.ok(m.trail.flat().some((p) => p.id === 'loc'), 'loc is still on the trail');
+  assert.deepEqual(m.joined, [], 'nothing new joined');
+});
+
+test('Q3: Stop right after a Locate now keeps the trip, not a jump', () => {
+  const pts = [0, 1, 2].map((m) => fix('t' + m, m, { cmdId: 'trk', track: true }));
+  const loc = fix('loc', 3, { cmdId: 'locX' });
+  const m = buildMapModel(newestFirst([...pts, loc]), { cmdId: 'trk', active: false, points: [...pts, loc] });
+  assert.equal(m.mode, 'track');
+  assert.equal(m.end.id, 'loc');
+  assert.equal(m.segment, null);
+  assert.match(mapReadout(m, fmt), /^🧭 Trip /);
+});

@@ -40,14 +40,19 @@ function byTime(a, b) {
 }
 
 function emptyModel() {
-  return { mode: 'none', latest: null, active: false, trail: [], start: null, end: null, segment: null, pins: [] };
+  return { mode: 'none', latest: null, active: false, trail: [], start: null, end: null, segment: null, pins: [], joined: [] };
 }
 
 /**
  * fixes   - the map feed, newest first: [{ id, lat, lng, t, accuracy, cmdId, track }].
  * session - the tracking session this PC shows, or null:
  *           { cmdId, active, points: [fix, ...] } (points in any order; read by
- *           their own query, so a long session is not capped by the feed).
+ *           their own query, so a long session is not capped by the feed, plus
+ *           the Locate now fixes that joined it while it ran - see [joined]).
+ * A 'track' model also lists [joined]: the fixes it added from the feed that
+ * carry another cmdId (Locate now during tracking, Q3). The caller keeps them
+ * and passes them back in session.points, so they stay on the trail after they
+ * leave the 20-fix feed and after tracking stops.
  */
 function buildMapModel(fixes, session) {
   const list = (Array.isArray(fixes) ? fixes : []).filter(validFix);
@@ -62,14 +67,20 @@ function buildMapModel(fixes, session) {
     list.forEach((f) => { if (f.cmdId === sid) byId.set(keyOf(f), f); });
     const timed = [...byId.values()].filter(hasTime);
     const startT = timed.length ? Math.min(...timed.map((p) => p.t)) : null;
-    const inSession = latest.cmdId === sid;
+    // Membership is by id, not only cmdId: a Locate now that joined the running
+    // trail (handed back in session.points) still belongs to it after Stop.
+    const inSession = latest.cmdId === sid || byId.has(keyOf(latest));
     // Q3: while tracking runs, a Locate now answered after the first tracked
     // point joins the trail instead of drawing its own jump.
     const joinsRunning = active && startT !== null && (!hasTime(latest) || latest.t >= startT);
     if (inSession || joinsRunning) {
+      const joined = [];
       if (active && startT !== null) {
         list.forEach((f) => {
-          if (f.cmdId !== sid && f.track !== true && (!hasTime(f) || f.t >= startT)) byId.set(keyOf(f), f);
+          if (f.cmdId !== sid && f.track !== true && (!hasTime(f) || f.t >= startT) && !byId.has(keyOf(f))) {
+            byId.set(keyOf(f), f);
+            joined.push(f);
+          }
         });
       }
       const points = [...byId.values()].sort(byTime);
@@ -82,7 +93,8 @@ function buildMapModel(fixes, session) {
         start: points[0],
         end: active ? null : points[points.length - 1],
         segment: null,
-        pins: list.filter((f) => !used.has(keyOf(f)))
+        pins: list.filter((f) => !used.has(keyOf(f))),
+        joined
       };
     }
   }

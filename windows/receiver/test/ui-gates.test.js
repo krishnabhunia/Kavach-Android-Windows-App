@@ -133,3 +133,18 @@ test('map lines come only from the KL-r1 model: trail per session, one Locate no
   // A child switch drops the old trail listener (Q2).
   assert.match(app, /stop\('track'\);\r?\n  stop\('trail'\);\r?\n  state\.track = \{ cmdId: null/); // CRLF on the Windows runner
 });
+
+// Codex review on PR #80: Leaflet places a marker icon with an inline transform,
+// so a keyframe transform on the icon root moved the live pulse to the map corner.
+test('the live pulse animates an inner element, never the Leaflet icon root', () => {
+  const css = read('src/renderer/styles.css');
+  const root = rule(css, '.map-pulse');
+  assert.ok(root, '.map-pulse rule not found');
+  assert.doesNotMatch(root, /animation|transform/);
+  assert.match(css, /\.map-pulse span \{[^}]*animation: map-pulse/);
+  assert.match(read('src/renderer/mapdraw.js'), /pinIcon\(L, 'map-pulse', '<span><\/span>', 20\)/);
+  // The same trap for every other divIcon class drawn on the map.
+  for (const cls of ['.map-start', '.map-stop', '.map-arrow']) {
+    assert.doesNotMatch(rule(css, cls) || '', /animation|transform/, cls + ' root must not set transform');
+  }
+});

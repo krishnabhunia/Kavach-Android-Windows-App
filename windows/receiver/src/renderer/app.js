@@ -115,7 +115,7 @@ const state = {
   activeCode: null,
   pairedCountAtCode: 0,
   unsub: { devices: null, sms: null, calls: null, locations: null, command: null, track: null, trail: null },
-  track: { cmdId: null, status: null, durationMin: 60, requestedAt: null, seen: new Set(), points: new Map() },
+  track: { cmdId: null, status: null, durationMin: 60, requestedAt: null, seen: new Set(), points: new Map(), joined: new Map() },
   map: null,
   mapLayer: null,
   lastLatestKey: null,
@@ -961,7 +961,7 @@ function clearFeeds() {
   $('distanceReadout').textContent = '';
   stop('track');
   stop('trail');
-  state.track = { cmdId: null, status: null, durationMin: state.track.durationMin, requestedAt: null, seen: new Set(), points: new Map() };
+  state.track = { cmdId: null, status: null, durationMin: state.track.durationMin, requestedAt: null, seen: new Set(), points: new Map(), joined: new Map() };
   updateTrackStatus();
   state.locateRequestedAt = null;
   state.lastLatestKey = null;
@@ -1031,7 +1031,7 @@ async function resumeTrack(childId) {
     const requestedAt = tsMillis(d.get('requestedAt'));
     state.track = {
       cmdId: d.id, status: effectiveStatus(d.get('status') || 'running', requestedAt, durationMin, Date.now()),
-      durationMin, requestedAt, seen: new Set(), points: new Map()
+      durationMin, requestedAt, seen: new Set(), points: new Map(), joined: new Map()
     };
     accumulateTrackPoints();
     updateTrackStatus();
@@ -1483,7 +1483,8 @@ function currentSession() {
   return {
     cmdId: state.track.cmdId,
     active: trackActive(state.track.status),
-    points: state.track.points ? [...state.track.points.values()] : []
+    // The session's own points plus any Locate now that joined it while it ran (Q3).
+    points: [...(state.track.points || new Map()).values(), ...(state.track.joined || new Map()).values()]
   };
 }
 
@@ -1501,6 +1502,11 @@ function locationModel() {
 
 function renderMapAndReadout() {
   const model = locationModel();
+  // Keep Locate now fixes that joined the running trail: the trail query reads
+  // only the tracking cmdId, and the 20-fix feed soon rolls them out.
+  if (model && model.mode === 'track' && model.active && state.track.joined) {
+    model.joined.forEach((f) => state.track.joined.set(f.id, f));
+  }
   const node = $('distanceReadout');
   if (node) node.textContent = state.showDistance && model ? mapReadout(model, formatTime) : '';
   if (!state.map || !state.mapLayer) return; // drawn when the Location tab is first opened
@@ -1661,7 +1667,7 @@ async function startTrack() {
       requestedAt: serverTimestamp()
     });
     if (childId !== state.childId) return; // parent switched child meanwhile
-    state.track = { cmdId: ref.id, status: 'pending', durationMin, requestedAt: Date.now(), seen: new Set(), points: new Map() };
+    state.track = { cmdId: ref.id, status: 'pending', durationMin, requestedAt: Date.now(), seen: new Set(), points: new Map(), joined: new Map() };
     updateTrackStatus();
     watchTrack(childId, ref.id);
     watchTrail(childId, ref.id);

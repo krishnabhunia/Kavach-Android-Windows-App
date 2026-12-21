@@ -89,7 +89,9 @@ function drawLatest(L, layer, f, live, formatTime) {
     L.circle([f.lat, f.lng], { radius: f.accuracy, color: '#C00000', weight: 1, fillOpacity: 0.08, interactive: false })
       .addTo(layer);
   }
-  if (live) L.marker([f.lat, f.lng], { icon: pinIcon(L, 'map-pulse', '', 20), keyboard: false, interactive: false }).addTo(layer);
+  // The pulse animates an inner span: Leaflet positions the icon root with its
+  // own inline transform, which a keyframe transform on the root would replace.
+  if (live) L.marker([f.lat, f.lng], { icon: pinIcon(L, 'map-pulse', '<span></span>', 20), keyboard: false, interactive: false }).addTo(layer);
   L.circleMarker([f.lat, f.lng], { radius: 9, color: '#ffffff', weight: 3, fillColor: '#C00000', fillOpacity: 1 })
     .bindTooltip('Latest: ' + formatTime(f.t))
     .addTo(layer);
