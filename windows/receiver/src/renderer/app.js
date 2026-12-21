@@ -45,7 +45,8 @@ import {
   COLUMNS as CALL_COLUMNS, COLUMN_LABELS as CALL_COLUMN_LABELS, MIN_WIDTH, MAX_WIDTH,
   callKind, filterCalls, clampWidth, keepWidth, parseWidths, serializeWidths, minTableWidth, tableCopy, copyMessage
 } from '../shared/callstable.js';
-import { haversineMeters, pathMeters, formatDistance, splitJourneys } from '../shared/geo.js';
+import { buildMapModel, mapReadout } from '../shared/mapmodel.js';
+import { drawModel } from './mapdraw.js';
 import {
   PRESETS as TRACK_PRESETS, DEFAULT_INTERVAL_SEC, MIN_KID_VERSION as TRACK_MIN_KID_VERSION,
   durationLabel, trackStatusText, isActive as trackActive, isPendingExpired, effectiveStatus, needsPendingHint
@@ -79,6 +80,9 @@ const SMS_LIMIT = 500;
 const CALL_LIMIT = 200;
 const CALL_WIDTHS_KEY = 'kavach.calls.colWidths'; // this PC only
 const LOCATION_LIMIT = 20;
+// One tracking session's own points (24 h at one a minute is 1440); read by
+// cmdId alone, so the single-field index serves it and no new index is needed.
+const TRAIL_LIMIT = 2000;
 const MAX_CODE_ATTEMPTS = 3;
 const LOCATE_HINT_AFTER_MS = 60_000;
 // Firestore rules allow 20 document lookups per batch and the merge-copy rule
@@ -110,8 +114,8 @@ const state = {
   childId: null,
   activeCode: null,
   pairedCountAtCode: 0,
-  unsub: { devices: null, sms: null, calls: null, locations: null, command: null, track: null },
-  track: { cmdId: null, status: null, durationMin: 60, requestedAt: null, seen: new Set() },
+  unsub: { devices: null, sms: null, calls: null, locations: null, command: null, track: null, trail: null },
+  track: { cmdId: null, status: null, durationMin: 60, requestedAt: null, seen: new Set(), points: new Map() },
   map: null,
   mapLayer: null,
   lastLatestKey: null,
@@ -494,7 +498,7 @@ function wireUi() {
   $('locateButton').addEventListener('click', locateNow);
   $('distanceToggle').addEventListener('change', (e) => {
     state.showDistance = e.target.checked;
-    if (lastLocationSnap) renderLocations(lastLocationSnap);
+    renderMapAndReadout();
   });
   const sel = $('trackDuration');
   sel.replaceChildren(...TRACK_PRESETS.map((p) => {
@@ -956,7 +960,8 @@ function clearFeeds() {
   $('locateStatus').textContent = '';
   $('distanceReadout').textContent = '';
   stop('track');
-  state.track = { cmdId: null, status: null, durationMin: state.track.durationMin, requestedAt: null, seen: new Set() };
+  stop('trail');
+  state.track = { cmdId: null, status: null, durationMin: state.track.durationMin, requestedAt: null, seen: new Set(), points: new Map() };
   updateTrackStatus();
   state.locateRequestedAt = null;
   state.lastLatestKey = null;
@@ -1026,11 +1031,12 @@ async function resumeTrack(childId) {
     const requestedAt = tsMillis(d.get('requestedAt'));
     state.track = {
       cmdId: d.id, status: effectiveStatus(d.get('status') || 'running', requestedAt, durationMin, Date.now()),
-      durationMin, requestedAt, seen: new Set()
+      durationMin, requestedAt, seen: new Set(), points: new Map()
     };
     accumulateTrackPoints();
     updateTrackStatus();
     watchTrack(childId, d.id);
+    watchTrail(childId, d.id);
   } catch (e) { /* no requestedAt index / offline — tracking still works, just no auto-rebind */ }
 }
 
@@ -1452,59 +1458,90 @@ function renderLocations(snap) {
       state.locateRequestedAt = null;
     }
   }
-  renderDistance(fixes);
   accumulateTrackPoints();
   if (state.track.status) updateTrackStatus(); // refresh the live point count
-  if (!state.map) return; // drawn when the Location tab is first opened
-  state.mapLayer.clearLayers();
-  // Path: join the points in time order (oldest -> newest), one line per journey.
-  // Fixes more than 6 h apart are not joined: the phone was not watched in between.
-  journeysOf(fixes).forEach((j) => {
-    if (j.length >= 2) {
-      L.polyline(j.map((p) => [p.lat, p.lng]), { color: '#C00000', weight: 2, opacity: 0.55, dashArray: '4 4' })
-        .addTo(state.mapLayer);
-    }
-  });
-  fixes.slice(1).reverse().forEach((f) => {
-    L.circleMarker([f.lat, f.lng], { radius: 5, color: '#1A3E8C', weight: 1, fillOpacity: 0.5 })
-      .bindTooltip(formatTime(tsMillis(f.ts)))
-      .addTo(state.mapLayer);
-  });
-  if (fixes.length > 0) {
-    const f = fixes[0];
-    if (typeof f.accuracy === 'number' && f.accuracy > 0) {
-      L.circle([f.lat, f.lng], { radius: f.accuracy, color: '#C00000', weight: 1, fillOpacity: 0.08 })
-        .addTo(state.mapLayer);
-    }
-    L.circleMarker([f.lat, f.lng], { radius: 9, color: '#C00000', weight: 2, fillOpacity: 0.85 })
-      .bindTooltip('Latest: ' + formatTime(tsMillis(f.ts)))
-      .addTo(state.mapLayer);
-    if (state.lastLatestKey !== f.id) {
-      state.lastLatestKey = f.id;
-      state.map.setView([f.lat, f.lng], Math.max(state.map.getZoom(), 15));
-    }
+  renderMapAndReadout();
+}
+
+// ---------- map lines (design KL-r1) ----------
+// Live tracking joins every point of its session (solid blue, Start -> Stop).
+// Locate now draws ONE dashed arc from the last ping to the new fix; the next
+// Locate now replaces it. Older fixes are grey pins and are never joined.
+
+function fixOf(d) {
+  const f = d.data();
+  return {
+    id: d.id, lat: f.lat, lng: f.lng, t: tsMillis(f.ts),
+    accuracy: typeof f.accuracy === 'number' ? f.accuracy : null,
+    cmdId: typeof f.cmdId === 'string' ? f.cmdId : null,
+    track: f.track === true
+  };
+}
+
+function currentSession() {
+  if (!state.track.cmdId) return null;
+  return {
+    cmdId: state.track.cmdId,
+    active: trackActive(state.track.status),
+    points: state.track.points ? [...state.track.points.values()] : []
+  };
+}
+
+function locationModel() {
+  let fixes = [];
+  try {
+    fixes = lastLocationSnap ? lastLocationSnap.docs.map(fixOf) : [];
+    return buildMapModel(fixes, currentSession());
+  } catch (e) {
+    // Never leave the map blank over a bad record: fall back to the feed alone.
+    log('map model failed; drawing without the tracking session', e);
+    try { return buildMapModel(fixes, null); } catch (e2) { log('map model failed again', e2); return null; }
   }
 }
 
-// fixes (newest first) -> journeys, each ordered oldest -> newest.
-function journeysOf(fixes) {
-  return splitJourneys(fixes.slice().reverse().map((f) => ({ lat: f.lat, lng: f.lng, t: tsMillis(f.ts) })));
+function renderMapAndReadout() {
+  const model = locationModel();
+  const node = $('distanceReadout');
+  if (node) node.textContent = state.showDistance && model ? mapReadout(model, formatTime) : '';
+  if (!state.map || !state.mapLayer) return; // drawn when the Location tab is first opened
+  state.mapLayer.clearLayers();
+  if (!model || !model.latest) return;
+  try {
+    drawModel(L, state.map, state.mapLayer, model, formatTime);
+  } catch (e) {
+    log('drawing the location map failed', e);
+  }
+  const f = model.latest;
+  const key = f.id || (f.lat + ',' + f.lng);
+  if (state.lastLatestKey !== key) {
+    state.lastLatestKey = key;
+    state.map.setView([f.lat, f.lng], Math.max(state.map.getZoom(), 15));
+  }
 }
 
-// Distance from the previous point + length of the current journey.
-// Dynamic: renderLocations re-runs on every new fix, so this updates live.
-function renderDistance(fixes) {
-  const node = $('distanceReadout');
-  if (!node) return;
-  if (!state.showDistance || !fixes || fixes.length < 2) { node.textContent = ''; return; }
-  const latest = fixes[0];
-  const prev = fixes[1];
-  const step = haversineMeters({ lat: prev.lat, lng: prev.lng }, { lat: latest.lat, lng: latest.lng });
-  // Only the journey the latest fix belongs to: an old fix from far away must not
-  // add hundreds of kilometres the phone never travelled while being watched.
-  const journeys = journeysOf(fixes);
-  const total = pathMeters(journeys.length ? journeys[journeys.length - 1] : []);
-  node.textContent = '📍 ' + formatDistance(step) + ' from the previous point · path ' + formatDistance(total);
+// The tracking session's own points, so a long session is drawn whole rather
+// than capped at the map feed's LOCATION_LIMIT.
+function watchTrail(childId, cmdId) {
+  stop('trail');
+  state.unsub.trail = onSnapshot(
+    query(collection(state.db, 'devices', childId, 'locations'), where('cmdId', '==', cmdId), limit(TRAIL_LIMIT)),
+    (snap) => {
+      if (cmdId !== state.track.cmdId || childId !== state.childId) return;
+      const points = new Map();
+      snap.docs.forEach((d) => {
+        state.track.seen.add(d.id);
+        const f = fixOf(d);
+        if (typeof f.lat === 'number' && typeof f.lng === 'number') points.set(d.id, f);
+      });
+      state.track.points = points;
+      updateTrackStatus();
+      renderMapAndReadout();
+    },
+    (e) => {
+      // Degrade, don't fail: the trail is then drawn from the map feed alone.
+      log('reading the tracking session points failed; the trail shows only the latest ' + LOCATION_LIMIT + ' fixes', e);
+    }
+  );
 }
 
 async function locateNow() {
@@ -1599,6 +1636,7 @@ function checkTrackPending() {
   if (state.track.status !== 'pending') return;
   if (isPendingExpired('pending', state.track.requestedAt, state.track.durationMin, Date.now())) {
     state.track.status = 'expired';
+    renderMapAndReadout();
   }
   updateTrackStatus();
 }
@@ -1612,6 +1650,7 @@ async function startTrack() {
   if (!childId) return;
   clearError();
   stop('track');
+  stop('trail');
   const durationMin = parseInt($('trackDuration').value, 10) || 60;
   try {
     const ref = await addDoc(collection(state.db, 'devices', childId, 'commands'), {
@@ -1622,9 +1661,11 @@ async function startTrack() {
       requestedAt: serverTimestamp()
     });
     if (childId !== state.childId) return; // parent switched child meanwhile
-    state.track = { cmdId: ref.id, status: 'pending', durationMin, requestedAt: Date.now(), seen: new Set() };
+    state.track = { cmdId: ref.id, status: 'pending', durationMin, requestedAt: Date.now(), seen: new Set(), points: new Map() };
     updateTrackStatus();
     watchTrack(childId, ref.id);
+    watchTrail(childId, ref.id);
+    renderMapAndReadout();
   } catch (e) {
     showError(describe('Start tracking', e));
   }
@@ -1640,6 +1681,7 @@ function watchTrack(childId, cmdId) {
     state.track.status = effectiveStatus(server, state.track.requestedAt, state.track.durationMin, Date.now());
     if (!trackActive(server)) stop('track'); // the server says it is over: window closed / stopped
     updateTrackStatus();
+    renderMapAndReadout(); // a finished session gets its Stop marker and trip summary
   }, (e) => showError(describe('Watching the tracking request', e)));
 }
 
@@ -1792,7 +1834,7 @@ function selectTab(name) {
   if (name === 'location') {
     ensureMap();
     state.map.invalidateSize();
-    if (lastLocationSnap) renderLocations(lastLocationSnap);
+    renderMapAndReadout();
   }
 }
 

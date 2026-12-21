@@ -110,3 +110,26 @@ test('Copy table goes through the main process with text and an Excel table', ()
   assert.match(main, /ipcMain\.handle\('clip:writeTable'/);
   assert.match(main, /clipboard\.write\(\{ text, html \}\);/);
 });
+
+// KL-r1 (1.23.0): the map used to join ALL recent fixes with one dashed line,
+// chaining unrelated Locate now pins. Lines now come only from the map model.
+test('map lines come only from the KL-r1 model: trail per session, one Locate now arc', () => {
+  const app = read('src/renderer/app.js');
+  const draw = read('src/renderer/mapdraw.js');
+  assert.doesNotMatch(app, /L\.polyline\(/, 'app.js must not draw lines itself; mapdraw.js draws the model');
+  assert.doesNotMatch(app, /journeysOf|renderDistance/);
+  assert.match(app, /buildMapModel\(fixes, currentSession\(\)\)/);
+  assert.match(app, /drawModel\(L, state\.map, state\.mapLayer, model, formatTime\)/);
+  // The session trail is read by cmdId alone: equality only, so no composite index is needed.
+  const trail = /function watchTrail\([\s\S]*?\n\}/.exec(app);
+  assert.ok(trail, 'watchTrail not found');
+  assert.match(trail[0], /where\('cmdId', '==', cmdId\), limit\(TRAIL_LIMIT\)/);
+  assert.doesNotMatch(trail[0], /orderBy/);
+  // Dashed lines are only the Locate now jump; the tracking trail is solid.
+  const dashed = draw.match(/dashArray/g) || [];
+  assert.equal(dashed.length, 1);
+  const jump = /function drawJump\([\s\S]*?\n\}/.exec(draw);
+  assert.ok(jump && /dashArray/.test(jump[0]), 'the dash belongs to drawJump');
+  // A child switch drops the old trail listener (Q2).
+  assert.match(app, /stop\('track'\);\n  stop\('trail'\);\n  state\.track = \{ cmdId: null/);
+});
