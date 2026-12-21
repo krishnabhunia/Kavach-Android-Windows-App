@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Kavach for Windows · Location map lines · Design review r1</title>
+<style>
+*{box-sizing:border-box}
+:root{font:14px "Segoe UI",Arial,sans-serif;color:#172642;background:#eef2f8;--muted:#576982;--line:#dce3ef;--blue:#1a3e8c;--red:#c00000;--green:#1b5e20;--light:#ebf1fc;--focus:#2675df}
+body{margin:0}
+button,select{font:inherit;color:inherit;cursor:pointer}
+button{background:transparent;border:0;padding:0;font-weight:600}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.wrap{width:min(1328px,100%);margin:auto;padding:0 24px 24px}
+.review{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px 24px;padding:16px 2px}
+.intro b{font-size:16px;display:block}.intro span{font-size:12px;color:var(--muted)}
+.switch{display:flex;border-radius:10px;padding:4px;background:#dfe6f1;gap:4px;flex-wrap:wrap}
+.choice{display:flex;align-items:center;gap:8px;padding:7px 12px;border-radius:7px;color:#4a5f7f;font-size:13px;white-space:nowrap}
+.choice b{display:grid;place-items:center;font-size:12px;width:21px;height:21px;border-radius:5px;background:#f7f9fd;color:#395782}
+.choice[aria-pressed=true]{background:white;color:#132f6f;box-shadow:0 1px 5px #24365d20}
+.choice[aria-pressed=true] b{background:var(--blue);color:white}
+.small{font-size:12px;color:var(--muted);margin-right:4px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px}
+@media (max-width:1000px){.grid{grid-template-columns:1fr}}
+.app{background:white;border:1px solid #d1daea;border-radius:13px;box-shadow:0 6px 22px #1839650c;overflow:hidden;display:flex;flex-direction:column}
+.tabs{display:flex;gap:4px;padding:0 20px;border-bottom:1px solid var(--line)}
+.tab{height:41px;padding:0 18px;display:flex;align-items:center;color:#53647d;font-weight:500;position:relative}
+.tab.on{color:var(--blue);font-weight:650}.tab.on:after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:3px;background:var(--blue);border-radius:3px 3px 0 0}
+.panel{padding:14px 20px 18px;display:flex;flex-direction:column;gap:8px}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.btn{height:34px;padding:0 14px;border-radius:7px;border:1px solid #c7d2e6;background:white;color:var(--blue)}
+.btn.primary{background:var(--blue);color:white;border-color:var(--blue)}
+.btn.stop{background:#fff3f3;color:var(--red);border-color:#e7b3b3}
+select{height:34px;border:1px solid #c3cfe2;border-radius:7px;padding:0 8px;background:white}
+select:disabled{opacity:.55}
+.muted{color:var(--muted);font-size:13px}
+.status{font-size:13px;font-weight:600}
+.status.live{color:var(--red)}.status.ok{color:#126445}
+.readout{font-size:13px;color:#24406f;background:#f3f6fc;border:1px solid #dbe3f2;border-radius:6px;padding:5px 10px;align-self:flex-start}
+.map{position:relative;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#f2efe9}
+.map svg{display:block;width:100%;height:auto}
+.zoom{position:absolute;left:10px;top:10px;display:flex;flex-direction:column;border:2px solid #0003;border-radius:4px;background:white;font:700 16px Arial}
+.zoom span{width:28px;height:28px;display:grid;place-items:center}.zoom span+span{border-top:1px solid #ccc}
+.attr{position:absolute;right:0;bottom:0;background:#ffffffcc;font-size:11px;padding:1px 6px;color:#333}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:#33496d;padding:2px 2px 0}
+.legend i{display:inline-block;vertical-align:middle;margin-right:6px}
+.lg-latest{width:13px;height:13px;border-radius:50%;background:var(--red);border:2px solid #fff;box-shadow:0 0 0 1px var(--red)}
+.lg-track{width:26px;height:4px;background:var(--blue);border-radius:2px}
+.lg-spot{width:26px;border-top:3px dashed var(--red)}
+.lg-prev{width:12px;height:12px;border-radius:50%;border:3px solid var(--blue);background:#fff}
+.lg-old{width:9px;height:9px;border-radius:50%;background:#9aa6b8}
+.side{display:flex;flex-direction:column;gap:14px}
+.card{background:white;border:1px solid #d1daea;border-radius:11px;padding:14px 16px}
+.card h3{margin:0 0 8px;font-size:15px;color:var(--blue)}
+.card ul{margin:0;padding-left:18px;line-height:1.5;font-size:13.5px}
+.card li+li{margin-top:4px}
+.flag{color:var(--red);font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:4px}
+th,td{border:1px solid #1a1a1a;padding:5px 7px;text-align:left;vertical-align:top}
+th{background:#e8eef9;color:#213e73}
+td.n,th.n{width:44px;text-align:center}
+.full{margin-top:18px}
+.design-note{fill:#6a1b9a;font:italic 600 13px "Segoe UI",Arial}
+@keyframes pulse{0%{r:10;opacity:.55}100%{r:26;opacity:0}}
+.pulse{animation:pulse 1.6s ease-out infinite}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="review">
+    <div class="intro">
+      <b>Kavach for Windows · Location tab · map lines (KL-r1)</b>
+      <span>Design review round 1 · based on 1.22.0 · nothing is built yet. Map is a mock-up drawn in the page (no real tiles).</span>
+    </div>
+    <div class="switch" role="group" aria-label="Scene">
+      <button class="choice" data-scene="1" aria-pressed="true"><b>1</b>Tracking · live</button>
+      <button class="choice" data-scene="2" aria-pressed="false"><b>2</b>Tracking · stopped</button>
+      <button class="choice" data-scene="3" aria-pressed="false"><b>3</b>Locate now</button>
+      <button class="choice" data-scene="4" aria-pressed="false"><b>4</b>Locate now again</button>
+    </div>
+    <div class="switch" role="group" aria-label="Tracking line style">
+      <span class="small" style="align-self:center;padding-left:6px">Tracking line</span>
+      <button class="choice" data-style="straight" aria-pressed="true">Straight</button>
+      <button class="choice" data-style="curved" aria-pressed="false">Curved</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="app">
+      <div class="tabs"><div class="tab">SMS</div><div class="tab">Calls</div><div class="tab on">Location</div></div>
+      <div class="panel">
+        <div class="row">
+          <button class="btn primary" id="locBtn">Locate now</button>
+          <label class="muted"><input type="checkbox" checked> Show distance</label>
+          <span class="status" id="locStatus"></span>
+        </div>
+        <div class="row">
+          <span class="muted">Live tracking</span>
+          <select id="dur"><option>15 min</option><option selected>1 hour</option><option>2 hours</option><option>8 hours</option><option>24 hours</option></select>
+          <button class="btn" id="trkBtn">Start tracking</button>
+          <span class="status" id="trkStatus"></span>
+        </div>
+        <div class="muted" id="lastFix"></div>
+        <div class="readout" id="readout"></div>
+        <div class="map">
+          <svg id="mapSvg" viewBox="0 0 960 540" role="img" aria-label="Map mock-up"></svg>
+          <div class="zoom"><span>+</span><span>−</span></div>
+          <div class="attr">© OpenStreetMap contributors</div>
+        </div>
+        <div class="legend">
+          <span><i class="lg-latest"></i>Latest location</span>
+          <span><i class="lg-track"></i>Tracking path (start → stop)</span>
+          <span><i class="lg-spot"></i>Locate now jump (last ping → now)</span>
+          <span><i class="lg-prev"></i>Last ping</span>
+          <span><i class="lg-old"></i>Older pins (no lines)</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="card"><h3 id="sceneTitle"></h3><ul id="sceneRules"></ul></div>
+      <div class="card">
+        <h3>The difference in one look</h3>
+        <table>
+          <tr><th class="n">SrNo.</th><th>Mode</th><th>What is joined</th></tr>
+          <tr><td class="n">1</td><td>Live tracking</td><td>Every point of <b>this</b> session, Start → Stop, solid blue</td></tr>
+          <tr><td class="n">2</td><td>Locate now</td><td><b>One</b> red dashed arc: last ping → current. The previous arc is deleted</td></tr>
+          <tr><td class="n">3</td><td>Everything else</td><td>Grey pins only, never joined</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="card full">
+    <h3>Edge cases (proposed behaviour)</h3>
+    <table>
+      <tr><th class="n">SrNo.</th><th>Case</th><th>Proposed behaviour</th></tr>
+      <tr><td class="n">1</td><td>Locate now with no earlier ping at all</td><td>Red pin only, no line. Readout: “First location for this phone”.</td></tr>
+      <tr><td class="n">2</td><td>Current fix within the accuracy circle of the last ping</td><td>No line. Readout: “Same place as 09:12 (within 20 m)”.</td></tr>
+      <tr><td class="n">3</td><td>Last ping is old (e.g. 3 days)</td><td>Arc still drawn; readout shows the gap: “8.4 km · 3 days apart”.</td></tr>
+      <tr><td class="n">4</td><td>Locate now pressed while tracking is running</td><td>The answer is just one more point on the tracking path; no separate arc.</td></tr>
+      <tr><td class="n">5</td><td>Tracking longer than 20 points (e.g. 8 h at 1 / min)</td><td>Whole session drawn: the trail is read by its own query (cmdId), not capped by the 20-pin feed.</td></tr>
+      <tr><td class="n">6</td><td>App restarted mid-tracking / switch child and back</td><td>Trail rebuilt from the stored points of that session.</td></tr>
+      <tr><td class="n">7</td><td>Gap of more than 6 h inside one session</td><td>Line broken at the gap (existing journey rule).</td></tr>
+    </table>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var NS = 'http://www.w3.org/2000/svg';
+  var svg = document.getElementById('mapSvg');
+  var state = { scene: '1', style: 'straight' };
+
+  // Mock map points (viewBox 960 x 540).
+  var TRACK = [[140,420],[190,396],[236,380],[270,346],[300,302],[350,282],[410,270],[455,240],[500,216],[540,200]];
+  var TRACK_DONE = TRACK.concat([[585,194],[630,204],[670,230],[700,262]]);
+  var OLD = [[770,105],[820,400],[610,455],[120,140]];
+  var LOC1 = [840,150];
+  var LOC2 = [430,110];
+
+  function el(name, attrs, parent) {
+    var n = document.createElementNS(NS, name);
+    for (var k in attrs) n.setAttribute(k, attrs[k]);
+    (parent || svg).appendChild(n);
+    return n;
+  }
+  function text(x, y, s, cls, anchor) {
+    var t = el('text', { x: x, y: y, 'text-anchor': anchor || 'middle', 'paint-order': 'stroke', stroke: '#fff', 'stroke-width': 4, 'stroke-linejoin': 'round',
+      style: 'font:600 13px Segoe UI,Arial;fill:#1a1a1a' });
+    if (cls) t.setAttribute('class', cls);
+    t.textContent = s;
+    return t;
+  }
+
+  function base() {
+    svg.replaceChildren();
+    el('rect', { x: 0, y: 0, width: 960, height: 540, fill: '#f2efe9' });
+    el('path', { d: 'M640 0 C 600 120 700 220 660 330 S 720 470 700 540 L 760 540 C 780 470 730 360 760 300 S 690 120 720 0 Z', fill: '#cfe3f5' });
+    el('rect', { x: 60, y: 60, width: 170, height: 120, rx: 10, fill: '#d8ecd0' });
+    el('rect', { x: 380, y: 360, width: 160, height: 110, rx: 10, fill: '#d8ecd0' });
+    var roads = ['M0 220 L960 170', 'M0 330 L960 300', 'M0 470 L960 440', 'M160 0 L120 540', 'M330 0 L300 540', 'M500 0 L520 540', 'M860 0 L880 540', 'M0 90 L960 40'];
+    roads.forEach(function (d) { el('path', { d: d, stroke: '#d9d4ca', 'stroke-width': 13, fill: 'none' }); el('path', { d: d, stroke: '#fff', 'stroke-width': 10, fill: 'none' }); });
+    el('path', { d: 'M0 400 Q 300 250 960 260', stroke: '#f6d98b', 'stroke-width': 9, fill: 'none' });
+  }
+
+  function oldPins(pins) {
+    pins.forEach(function (p) { el('circle', { cx: p[0], cy: p[1], r: 6, fill: '#9aa6b8', stroke: '#fff', 'stroke-width': 2 }); });
+  }
+
+  // Catmull-Rom -> cubic Bezier (the "Curved" option). Passes through every point.
+  function pathD(pts, curved) {
+    if (!curved || pts.length < 3) return 'M' + pts.map(function (p) { return p[0] + ' ' + p[1]; }).join(' L');
+    var d = 'M' + pts[0][0] + ' ' + pts[0][1];
+    for (var i = 0; i < pts.length - 1; i++) {
+      var p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+      var c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+      var c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+      d += ' C' + c1.join(' ') + ' ' + c2.join(' ') + ' ' + p2.join(' ');
+    }
+    return d;
+  }
+
+  function trail(pts, finished) {
+    var d = pathD(pts, state.style === 'curved');
+    el('path', { d: d, stroke: '#fff', 'stroke-width': 9, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+    el('path', { d: d, stroke: '#1a3e8c', 'stroke-width': 5, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', opacity: finished ? 0.7 : 1 });
+    pts.slice(1, -1).forEach(function (p) { el('circle', { cx: p[0], cy: p[1], r: 4, fill: '#fff', stroke: '#1a3e8c', 'stroke-width': 2 }); });
+    var s = pts[0];
+    el('circle', { cx: s[0], cy: s[1], r: 11, fill: '#1b5e20', stroke: '#fff', 'stroke-width': 3 });
+    text(s[0], s[1] + 5, 'S').setAttribute('style', 'font:700 12px Segoe UI,Arial;fill:#fff;stroke:none');
+    text(s[0], s[1] + 30, 'Start 10:05');
+  }
+
+  function latest(p, label, acc) {
+    el('circle', { cx: p[0], cy: p[1], r: acc, fill: '#c00000', 'fill-opacity': 0.08, stroke: '#c00000', 'stroke-width': 1 });
+    el('circle', { cx: p[0], cy: p[1], r: 10, fill: '#c00000', class: 'pulse' });
+    el('circle', { cx: p[0], cy: p[1], r: 9, fill: '#c00000', stroke: '#fff', 'stroke-width': 3 });
+    text(p[0], p[1] - 18, label);
+  }
+
+  function stopEnd(p) {
+    el('rect', { x: p[0] - 9, y: p[1] - 9, width: 18, height: 18, rx: 3, fill: '#c00000', stroke: '#fff', 'stroke-width': 3 });
+    text(p[0] + 14, p[1] + 26, 'Stopped 10:42', null, 'start');
+  }
+
+  function prevPing(p, label) {
+    el('circle', { cx: p[0], cy: p[1], r: 8, fill: '#fff', stroke: '#1a3e8c', 'stroke-width': 4 });
+    text(p[0], p[1] + 26, label);
+  }
+
+  // Locate-now jump: one gentle arc (quadratic Bezier bent sideways), dashed,
+  // because it is "as the crow flies", not the road the child took.
+  function arc(a, b, label, ghost) {
+    var mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+    var dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+    var cx = mx - dy / len * len * 0.22, cy = my + dx / len * len * 0.22;
+    var d = 'M' + a.join(' ') + ' Q' + cx + ' ' + cy + ' ' + b.join(' ');
+    if (ghost) {
+      el('path', { d: d, stroke: '#9aa6b8', 'stroke-width': 3, 'stroke-dasharray': '2 7', fill: 'none', 'stroke-linecap': 'round' });
+      var gx = 0.25 * a[0] + 0.5 * cx + 0.25 * b[0], gy = 0.25 * a[1] + 0.5 * cy + 0.25 * b[1];
+      text(gx, gy, '✕ removed (design note only)', 'design-note');
+      return;
+    }
+    el('path', { d: d, stroke: '#fff', 'stroke-width': 7, fill: 'none', 'stroke-linecap': 'round' });
+    el('path', { d: d, stroke: '#c00000', 'stroke-width': 3.5, 'stroke-dasharray': '10 7', fill: 'none', 'stroke-linecap': 'round' });
+    // arrow head at b
+    var ang = Math.atan2(b[1] - cy, b[0] - cx), h = 13;
+    var tx = b[0] - 15 * Math.cos(ang), ty = b[1] - 15 * Math.sin(ang); // stop short of the pin so the head stays visible
+    el('path', { d: 'M' + tx + ' ' + ty + ' L' + (tx - h * Math.cos(ang - 0.45)) + ' ' + (ty - h * Math.sin(ang - 0.45)) +
+      ' M' + tx + ' ' + ty + ' L' + (tx - h * Math.cos(ang + 0.45)) + ' ' + (ty - h * Math.sin(ang + 0.45)),
+      stroke: '#c00000', 'stroke-width': 3.5, fill: 'none', 'stroke-linecap': 'round' });
+    var lx = 0.25 * a[0] + 0.5 * cx + 0.25 * b[0], ly = 0.25 * a[1] + 0.5 * cy + 0.25 * b[1];
+    var w = label.length * 7.2 + 18;
+    el('rect', { x: lx - w / 2, y: ly - 14, width: w, height: 26, rx: 13, fill: '#fff', stroke: '#1a1a1a', 'stroke-width': 1 });
+    var t = text(lx, ly + 4, label);
+    t.setAttribute('style', 'font:700 13px Segoe UI,Arial;fill:#c00000;stroke:none');
+  }
+
+  var SCENES = {
+    '1': {
+      title: '1 · Live tracking is running',
+      loc: ['', ''], trk: ['Stop tracking', 'stop'], trkStatus: ['● Tracking for 1 hour · 10 points', 'live'], durDisabled: true,
+      lastFix: 'Last location: 10:27 (just now) · within 12 m',
+      readout: '📍 43 m from the previous point · path 2.4 km since 10:05',
+      draw: function () { oldPins(OLD); trail(TRACK, false); latest(TRACK[TRACK.length - 1], 'Now 10:27', 26); },
+      rules: ['Every fix of <b>this tracking session</b> (same request) is joined in time order, solid blue.',
+        'The line grows live: each new fix (about 1 / min) extends it to the red “Now” pin.',
+        '<span class="flag">⚑</span> Older pins from earlier days / Locate now stay as grey dots, <b>not joined</b> (today they are joined by a dashed red line).',
+        'Readout shows the last step and the session path length.']
+    },
+    '2': {
+      title: '2 · Tracking stopped (or its time ran out)',
+      loc: ['', ''], trk: ['Start tracking', ''], trkStatus: ['Tracking stopped · 14 points', ''], durDisabled: false,
+      lastFix: 'Last location: 10:42 (6 min ago) · within 15 m',
+      readout: '🧭 Trip 3.1 km · 10:05 → 10:42 (37 min)',
+      draw: function () { oldPins(OLD); trail(TRACK_DONE, true); stopEnd(TRACK_DONE[TRACK_DONE.length - 1]); },
+      rules: ['The finished trail <b>stays on the map</b>, slightly faded, with Start (S) and Stop (■) markers.',
+        'It stays until the next <b>Locate now</b> or <b>Start tracking</b>, or you switch child (see Q2).',
+        'Readout becomes a trip summary: distance, start → stop time, duration.']
+    },
+    '3': {
+      title: '3 · Locate now (spot check)',
+      loc: ['Location received.', 'ok'], trk: ['Start tracking', ''], trkStatus: ['', ''], durDisabled: false,
+      lastFix: 'Last location: 11:29 (just now) · within 18 m',
+      readout: '📍 2.2 km from the last ping (10:42) · 47 min apart',
+      draw: function () { oldPins(OLD); prevPing(TRACK_DONE[TRACK_DONE.length - 1], 'Last ping 10:42'); arc(TRACK_DONE[TRACK_DONE.length - 1], LOC1, '2.2 km · 47 min'); latest(LOC1, 'Now 11:29', 30); },
+      rules: ['<b>One</b> line only: from the last ping to the new location.',
+        'Drawn as a <b>dashed red arc with an arrow</b> — it is “as the crow flies”, not the route taken, so it must not look like a tracked path.',
+        '<span class="flag">⚑</span> The previous tracking trail is cleared from the map (its points remain as grey pins).',
+        'Distance and time gap are written on the arc and in the readout.']
+    },
+    '4': {
+      title: '4 · Locate now again',
+      loc: ['Location received.', 'ok'], trk: ['Start tracking', ''], trkStatus: ['', ''], durDisabled: false,
+      lastFix: 'Last location: 12:05 (just now) · within 20 m',
+      readout: '📍 2.6 km from the last ping (11:29) · 36 min apart',
+      draw: function () { oldPins(OLD.concat([TRACK_DONE[TRACK_DONE.length - 1]])); arc(TRACK_DONE[TRACK_DONE.length - 1], LOC1, '', true); prevPing(LOC1, 'Last ping 11:29'); arc(LOC1, LOC2, '2.6 km · 36 min'); latest(LOC2, 'Now 12:05', 30); },
+      rules: ['The earlier arc (10:42 → 11:29) is <b>deleted</b>. Only the newest pair is joined: 11:29 → 12:05.',
+        'The pin that was “Now” becomes the “Last ping”; the one before it turns into a grey dot.',
+        'The grey “✕ removed” dotted arc is shown <b>only in this design</b> to explain the change — it is not drawn in the app.',
+        'This repeats on every Locate now: never more than one arc on the map.']
+    }
+  };
+
+  function render() {
+    var s = SCENES[state.scene];
+    base();
+    s.draw();
+    document.getElementById('sceneTitle').textContent = s.title;
+    document.getElementById('sceneRules').innerHTML = s.rules.map(function (r) { return '<li>' + r + '</li>'; }).join('');
+    var ls = document.getElementById('locStatus'); ls.textContent = s.loc[0]; ls.className = 'status ' + s.loc[1];
+    var tb = document.getElementById('trkBtn'); tb.textContent = s.trk[0]; tb.className = 'btn ' + s.trk[1];
+    var ts = document.getElementById('trkStatus'); ts.textContent = s.trkStatus[0]; ts.className = 'status ' + s.trkStatus[1];
+    document.getElementById('dur').disabled = s.durDisabled;
+    document.getElementById('lastFix').textContent = s.lastFix;
+    document.getElementById('readout').textContent = s.readout;
+    document.querySelectorAll('[data-scene]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.scene === state.scene)); });
+    document.querySelectorAll('[data-style]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.style === state.style)); });
+  }
+
+  document.querySelectorAll('[data-scene]').forEach(function (b) { b.addEventListener('click', function () { state.scene = b.dataset.scene; render(); }); });
+  document.querySelectorAll('[data-style]').forEach(function (b) { b.addEventListener('click', function () { state.style = b.dataset.style; render(); }); });
+  render();
+})();
+</script>
+</body>
+</html>
