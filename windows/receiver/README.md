@@ -5,9 +5,9 @@ Parent app for Windows. Part of the **first release** together with Kavach Kid
 
 **Stack:** Electron · Firebase Web SDK (Auth, Firestore) · Leaflet + OpenStreetMap
 
-**App id:** `com.krishna.kavach.desktop` · **Version:** same as `Claude/VERSION` (all Kavach apps share one version) · **Delivery (64-bit):** installer `windows-x64/KavachDesktop_<version>.exe` (per-user, no admin needed; Start menu + desktop shortcut; choose the folder) **or** portable `portable/KavachDesktop_<version>.exe` (runs without installing). Both keep the same settings and sign-in.
+**App id:** `com.krishna.kavach.desktop` · **Version:** same as `VERSION` (all Kavach apps share one version) · **Delivery (64-bit):** installer `windows-x64/KavachDesktop_<version>.exe` (per-user, no admin needed; Start menu + desktop shortcut; choose the folder) **or** portable `portable/KavachDesktop_<version>.exe` (runs without installing). Both keep the same settings and sign-in.
 
-## What 1.0.0 does
+## Desktop features
 
 | SrNo. | Feature | Source in Firestore |
 |-------|---------|---------------------|
@@ -23,7 +23,7 @@ Parent app for Windows. Part of the **first release** together with Kavach Kid
 | 8 | Windows alerts for every signed-in account: new SMS, missed / rejected call, battery below 15%, phone silent for 24 h | listeners on `devices`, `sms`, `calls` |
 | 11 | **Contact names (1.17.0):** Kavach Kid uploads the child's phone contacts (normalised number → name) to `devices/{childId}/contacts/book`; the parent apps show the name beside the number in Calls (a new **Contact Name** column) and SMS (thread list, conversation header, All messages), or `–` when there's no match. Needs the Contacts permission on the child's phone. Your own Google contacts are a later fallback (with Google sign-in). | `devices/{childId}/contacts/book` |
 | 10 | **Day groups + search (1.16.0):** Calls and both SMS views (Conversations, All messages) group entries into collapsible day sections — Today, Yesterday, This week, Previous week, This month, Older (Today open by default, each with a count, SrNo. restarts per group). A search box filters the current view by number / contact / message text. | `calls`, `sms` |
-| 12 | **Calls: type filter, column widths, Copy table (1.21.0):** three tick chips, **Incoming**, **Outgoing**, **Missed**, each with a count, show any mix of call types; the line between two column headings can be dragged with the mouse; **Copy table** copies the table as it is on screen. Details below. | `calls` (display only; widths are kept on this PC) |
+| 12 | **Calls (1.22.0)** offers one-click filters, adjustable widths for all six columns and a count on **Copy table**. | Existing call history and local width settings |
 | 9 | **Copy codes (1.15.0, was Copy OTP in 1.14.0):** every code-like token in an SMS — OTP, reference, application or registration number, digits or alphanumeric (e.g. `965365`, `TYUD6365`) — gets its own 📋 button in both the Conversations and All views; a single message can show several. Clicking copies **just that code** and shows a "Copied" toast. A "code" is a letters/digits token, 4–10 chars, with ≥1 digit; amounts, dates, times and long phone/tracking numbers are skipped. Detection and copy are entirely on the PC. | `devices/{childId}/sms` |
 
 ## Live tracking (1.19.0) and what 1.20.0 fixed
@@ -50,36 +50,23 @@ Parent app for Windows. Part of the **first release** together with Kavach Kid
 | 6 | Rules published, press Stop tracking | "Stop sent · waiting for the phone", no red message |
 | 7 | Location tab with an old far-away fix | No dashed line to it; "path" is the local journey only |
 
-## Calls: type filter, column widths, Copy table (1.21.0)
+## Calls on Windows (1.22.0)
 
-Design CF1, option B. Display only: nothing new is read from or written to Firestore.
+[KC-A-r1, option A](../../docs/designs/KC-A-r1.html) uses the latest 200 calls already loaded for the selected phone.
 
-| SrNo. | Part | How it works |
-|---|---|---|
-| 1 | Filter | Chips **Incoming**, **Outgoing**, **Missed**, all ticked when the app opens (the filter is not remembered, so a hidden filter can never hide calls after a restart). Tick any mix. |
-| 2 | What counts as Missed | Every call that was not answered: Missed, Rejected, Blocked, Voicemail (and a type Kavach does not know). The **Type** column still shows the exact word; all of them are red. |
-| 3 | Counts | Each chip counts the calls of its type after the search, so the three numbers add up to what the search left. |
-| 4 | With the search and the day groups | Search and filter both apply. Day-group counts and SrNo. follow the rows shown; groups keep their open / closed state. |
-| 5 | Column widths | Drag the line between two headings (the pointer becomes a left-right arrow). Only that column changes; minimum 60 px. Double-click a line: the column fits its longest value on screen. Keyboard: Tab to a line, then the left / right arrow keys move it 10 px. |
-| 6 | Time column | The last column has no line: it takes the width that is left. When the columns are wider than the window, the panel scrolls sideways. |
-| 7 | Remembered | Widths are kept on this PC (`kavach.calls.colWidths`). **Reset columns** (shown only after a width was changed) returns to the default layout. Until a line is dragged the table is laid out exactly as before 1.21.0. |
-| 8 | Copy table | Copies what is on screen: the headings, every day title, and the rows of the days that are open, after filter and search. The clipboard gets tab-separated text (Notepad, chats, mail) and an HTML table whose cells are marked as text, which Excel takes first, so `+91...` keeps its plus and a name starting with `=` is not run as a formula. |
+- **All calls** includes every call type. **Incoming**, **Outgoing** and **Missed** select one type at a time. Rejected, blocked and voicemail records appear under All calls.
+- Search by contact name, number or type. Search and the selected filter work together. Number searches can span spaces, parentheses and dashes.
+- Each date group shows its matching count. Today opens by default. Expanding or collapsing groups changes the visible count. Switching account or child clears the search and filter.
+- Drag any heading divider, including the right edge of **Time**. Double-click to fit its visible values. Keyboard users can focus a divider and press Left or Right, hold Shift for larger steps, or press Enter to fit.
+- Widths stay on this PC in `kavach.calls.colWidths`. The first five widths from 1.21.0 carry over. **Reset widths** restores automatic sizing.
+- **Copy table** shows how many calls will be copied. It copies the six headings once, then full values for calls in expanded groups in display order, including rows below the scroll area. It excludes group labels and collapsed calls. The button is disabled when the count is zero.
+- The clipboard gets tab-separated text and an HTML table formatted as text for spreadsheets. No additional Firestore reads or writes are needed.
 
-Rules and tests: `src/shared/callstable.js`, `test/callstable.test.js`, `test/ui-gates.test.js`.
+### Windows checks
 
-### Device checklist for 1.21.0 (only a real PC can prove these)
-
-| SrNo. | Check | Expected |
-|---|---|---|
-| 1 | Untick Incoming and Outgoing | Only Missed / Rejected rows; day counts drop; SrNo. starts at 1 in each day |
-| 2 | Untick all three | "Tick Incoming, Outgoing or Missed to see calls." |
-| 3 | Type in the search box with a chip unticked | Both apply; chip counts follow the search |
-| 4 | Drag the line after Contact Name | Only Contact Name changes; **Reset columns** appears |
-| 5 | Double-click the line after Number | Number fits its longest value |
-| 6 | Close and open Kavach Desktop | Widths are the same |
-| 7 | Reset columns | Table as before the drag; the link disappears |
-| 8 | Copy table, paste into Excel | One value per cell; numbers keep the `+`; closed days show only their title |
-| 9 | Copy table, paste into Notepad | Tab-separated lines |
+1. Compare All calls and Missed on a phone with both missed and rejected calls. Search for part of a name or number and check the counts.
+2. Resize Contact Name and Time, restart Desktop, verify the widths, then double-click to fit and reset.
+3. Collapse a group and paste **Copy table** into Excel and Notepad. Check the count, full names, leading plus signs, six columns and one header row. Collapse all groups and confirm copying is disabled.
 
 ## First run on a PC
 

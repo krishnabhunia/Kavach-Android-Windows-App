@@ -60,40 +60,48 @@ test('the duration dropdown follows the running request, and a dead request is g
   assert.match(app, /status: effectiveStatus\(d\.get\('status'\) \|\| 'running', requestedAt, durationMin, Date\.now\(\)\)/);
 });
 
-// ---------- Calls table (1.21.0) ----------
+// ---------- Calls table (KC-A-r1) ----------
 
-test('Calls has the three type chips, Copy table and Reset columns', () => {
+test('Calls starts on All calls with one active quick filter and no stale copy', () => {
   const html = read('src/renderer/index.html');
-  const bar = /<div class="calls-bar">([\s\S]*?)<div id="callsEmpty"/.exec(html);
-  assert.ok(bar, 'calls bar not found');
-  const kinds = [...bar[1].matchAll(/class="chip-check on" data-kind="(\w+)" aria-pressed="true"/g)].map((m) => m[1]);
-  assert.deepEqual(kinds, ['in', 'out', 'missed'], 'all three chips, ticked when the app opens');
-  for (const label of ['Incoming', 'Outgoing', 'Missed']) assert.ok(bar[1].includes('<span>' + label + ' (<span class="n">0</span>)</span>'), label);
-  assert.match(bar[1], /<button id="callsCopy"[^>]*>[\s\S]*Copy table<\/button>/);
-  assert.match(bar[1], /<button id="callsResetCols" class="link" type="button" hidden>Reset columns<\/button>/);
-  assert.match(bar[1], /id="callsSearch"/, 'the search box stays');
+  const panel = /<section id="panel-calls"[\s\S]*?<\/section>/.exec(html)[0];
+  const filters = [...panel.matchAll(/data-kind="(\w+)" aria-pressed="(\w+)"/g)];
+  assert.deepEqual(filters.map((m) => [m[1], m[2]]), [
+    ['all', 'true'], ['in', 'false'], ['out', 'false'], ['missed', 'false']
+  ]);
+  for (const label of ['All calls', 'Incoming', 'Outgoing', 'Missed', 'Copy table', 'Reset widths']) {
+    assert.ok(panel.includes(label), label);
+  }
+  assert.match(panel, /id="callsCopy"[^>]*disabled/);
+  assert.match(panel, /id="callsCopyCount">0</);
+  assert.match(panel, /id="callsSearch"/);
+  assert.match(panel, /id="callsRecover"/);
 });
 
-test('every heading but the last has a line to drag, and the columns match the shared list', () => {
-  const html = read('src/renderer/index.html');
-  const { COLUMNS, RESIZABLE, COLUMN_LABELS } = require('../src/shared/callstable.js');
-  const table = /<table id="callsTable"[\s\S]*?<\/table>/.exec(html)[0];
+test('the six headings match the clipboard order and each has a focusable divider', () => {
+  const { COLUMNS, COLUMN_LABELS } = require('../src/shared/callstable.js');
+  const table = /<table id="callsTable"[\s\S]*?<\/table>/.exec(read('src/renderer/index.html'))[0];
   assert.deepEqual([...table.matchAll(/<col data-col="(\w+)">/g)].map((m) => m[1]), COLUMNS);
   const heads = [...table.matchAll(/<th[^>]*data-col="(\w+)"[^>]*>([^<]*)/g)].map((m) => [m[1], m[2]]);
   assert.deepEqual(heads, COLUMNS.map((k) => [k, COLUMN_LABELS[k]]));
-  assert.deepEqual([...table.matchAll(/<span class="col-grip" data-col="(\w+)"/g)].map((m) => m[1]), RESIZABLE);
-  assert.doesNotMatch(table, /<th data-col="time">Time<span/, 'Time takes the width that is left');
+  const grips = [...table.matchAll(/class="col-grip" data-col="(\w+)"[^>]*role="separator"[^>]*tabindex="0"/g)];
+  assert.deepEqual(grips.map((m) => m[1]), COLUMNS);
+  const css = read('src/renderer/styles.css');
+  assert.match(rule(css, 'table.calls'), /table-layout:\s*fixed/);
+  assert.match(rule(css, '.col-grip'), /cursor:\s*col-resize/);
+  assert.match(rule(css, '#callsScroll'), /overflow:\s*auto/);
 });
 
-test('dragged widths switch the table to a fixed layout, default widths leave it as it was', () => {
-  const css = read('src/renderer/styles.css');
-  assert.match(rule(css, 'table.calls.fixed'), /table-layout:\s*fixed/);
-  assert.match(rule(css, '.col-grip'), /cursor:\s*col-resize/);
+test('Copy table and its count follow expanded rows and are cleared on feed changes', () => {
   const app = read('src/renderer/app.js');
-  assert.match(app, /table\.classList\.toggle\('fixed', !!widths\);/);
-  assert.match(app, /show\('callsResetCols', !!widths\);/);
-  // A press on a line without moving must not freeze the widths.
-  assert.match(app, /if \(moved\) \{ state\.callsWidths = hadWidths \? widths : null; setCallWidths\(moved\); \}/);
+  const render = /function renderCallsView\(\) \{([\s\S]*?)\n\}/.exec(app)[1];
+  assert.match(render, /if \(!isGroupOpen\('calls', g.bucket\)\) continue;[\s\S]*visible.push\(cells\)/);
+  assert.match(render, /updateCallsCount\(visible, filtered.length\)/);
+  const clear = /function clearFeeds\(\) \{([\s\S]*?)\n\}/.exec(app)[1];
+  assert.match(clear, /state\.calls = \[\];[\s\S]*clearCallFilters\(\)/);
+  assert.match(app, /\$\('callsSearch'\).value = state.callsQuery = ''/);
+  assert.match(app, /tableCopy\(state\.callsView\)/);
+  assert.match(app, /\$\('callsCopy'\).disabled = !n/);
 });
 
 test('Copy table goes through the main process with text and an Excel table', () => {
@@ -101,8 +109,4 @@ test('Copy table goes through the main process with text and an Excel table', ()
   const main = read('src/main.js');
   assert.match(main, /ipcMain\.handle\('clip:writeTable'/);
   assert.match(main, /clipboard\.write\(\{ text, html \}\);/);
-  const app = read('src/renderer/app.js');
-  // The copy is built from what the table shows, not from the full call list.
-  assert.match(app, /tableCopy\(state\.callsView \|\| \{ header: \[\], groups: \[\] \}\)/);
-  assert.match(app, /state\.callsView = view;/);
 });
