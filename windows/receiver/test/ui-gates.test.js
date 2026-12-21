@@ -131,5 +131,5 @@ test('map lines come only from the KL-r1 model: trail per session, one Locate no
   const jump = /function drawJump\([\s\S]*?\n\}/.exec(draw);
   assert.ok(jump && /dashArray/.test(jump[0]), 'the dash belongs to drawJump');
   // A child switch drops the old trail listener (Q2).
-  assert.match(app, /stop\('track'\);\n  stop\('trail'\);\n  state\.track = \{ cmdId: null/);
+  assert.match(app, /stop\('track'\);\r?\n  stop\('trail'\);\r?\n  state\.track = \{ cmdId: null/); // CRLF on the Windows runner
 });
