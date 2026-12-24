@@ -1,7 +1,9 @@
 'use strict';
 
-// Kavach Desktop — Electron main process.
+// Kavach Desktop — Electron main process (Windows and macOS: one code for both).
 // Owns the window, the Firebase web-config file and the tile-request headers.
+// What macOS does differently (its menu, the menu-bar icon, opening at login,
+// replacing the app on an update) is in mac.js.
 
 const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, session, shell, clipboard, powerMonitor } = require('electron');
 const os = require('os');
@@ -9,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { parseFirebaseConfig } = require('./shared/config.js');
 const updater = require('./updater.js');
+const mac = require('./mac.js');
 const { buildLabel, channelOf } = require('./shared/update.js');
 const { isAllowedExternal, releaseDateFromBuildInfo } = require('./shared/settings.js');
 
@@ -21,9 +24,12 @@ const CLIP_TABLE_MAX = 2000000; // characters; the Calls table (at most 200 rows
 // Kavach shield, 32x32 PNG (tray icon).
 const TRAY_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAA90lEQVR4XtWX3Q3CMAyEC2IK2AWGgjFgKNiFrgHqQyXXxOez3Urke6qaxHf+SaUOQ+8cz/dPJYdd5jASHV+3UMzQ5ki2rBHXQETUApkxDawhrGkZWRjYQtSryj4zhJL381oKccielsLz8+nyCIcLGfCyleusGcqAJ9yCrUp5BqosDLAfjypS578qYMEOlIY510cFtqSfCjD9lLD7fyqAriIbFO3T8ZstqJiIiE+YM4BMZLDiwSG0DllZWu9RMtDABGsiIw5bIPFMZMVpAwj2Zli4LZiJDiW7nzaA5kHDiqda4AX31jWhCnjtiIqnKmCZyIivQvVn5gupAmmnu1o8gwAAAABJRU5ErkJggg==';
 
+const isMac = mac.isMac;
+
 let mainWindow = null;
 let tray = null;
 let quitting = false;
+let dockClicks = false;   // Mac: true once the app has finished starting
 
 function log(...args) {
   console.error('[KavachDesktop]', ...args);
@@ -88,9 +94,16 @@ function writeSettings(patch) {
   return { ok: true, settings: next };
 }
 
-/** Start with Windows: the portable exe registers its own path, the installed app its exe. */
+/**
+ * Start with Windows: the portable exe registers its own path, the installed app its exe.
+ * On the Mac the same setting is "Open Kavach Desktop at login" (a launch agent, see mac.js).
+ */
 function applyStartup(settings) {
   if (!app.isPackaged) return;
+  if (isMac) {
+    try { mac.setOpenAtLogin(settings.startWithWindows); } catch (e) { log('Open-at-login change failed', e); }
+    return;
+  }
   try {
     const exe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
     app.setLoginItemSettings({ openAtLogin: settings.startWithWindows, path: exe, args: ['--hidden'] });
@@ -137,9 +150,20 @@ function showWindow() {
   mainWindow.focus();
 }
 
+/** Settings from the Mac menu (⌘,) or "About Kavach Desktop": show the window, then open the panel. */
+function openSettingsPanel(group) {
+  showWindow();
+  const win = mainWindow;
+  if (!win || win.webContents.isDestroyed()) return;
+  const send = () => { if (!win.webContents.isDestroyed()) win.webContents.send('ui:openSettings', group || ''); };
+  if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send);
+  else send();
+}
+
+// The tray icon of Windows; on the Mac the same icon and menu sit in the menu bar.
 function createTray() {
   try {
-    tray = new Tray(nativeImage.createFromDataURL(TRAY_PNG));
+    tray = new Tray(isMac ? mac.menuBarImage() : nativeImage.createFromDataURL(TRAY_PNG));
     tray.setToolTip('Kavach Desktop — alerts stay on while it runs here');
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: 'Open Kavach Desktop', click: showWindow },
@@ -209,7 +233,8 @@ function createWindow() {
     if (url !== win.webContents.getURL()) e.preventDefault();
   });
 
-  // Close to tray (Settings → Start-up) keeps the alerts coming; Quit is in the tray menu.
+  // Close to tray (Settings → Start-up; "keep running in the menu bar" on the Mac) keeps the
+  // alerts coming; Quit is in the tray menu, and on the Mac also ⌘Q.
   win.on('close', (e) => {
     if (!quitting && tray && readSettings().closeToTray) {
       e.preventDefault();
@@ -246,8 +271,15 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', () => { quitting = true; });
   app.setAppUserModelId('com.krishna.kavach.desktop'); // Windows toasts need it
 
+  // The Mac way to come back: a click on the Dock icon opens the window again. macOS also sends
+  // 'activate' while the app is starting; that one is ignored, or "open at login" would never start hidden.
+  app.on('activate', (_e, hasVisibleWindows) => { if (dockClicks && !hasVisibleWindows) showWindow(); });
+
   app.whenReady().then(() => {
-    Menu.setApplicationMenu(null);
+    // Windows has no menu. The Mac needs one: Settings (⌘,), Quit (⌘Q) and the Edit shortcuts live there.
+    Menu.setApplicationMenu(isMac
+      ? Menu.buildFromTemplate(mac.menuTemplate({ settings: openSettingsPanel, quit: () => { quitting = true; app.quit(); } }))
+      : null);
     identifyTileRequests();
     // KAVACH_EMULATOR (development builds only) points the app at local Firebase emulators for testing.
     ipcMain.handle('config:get', () => ({
@@ -287,7 +319,7 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('app:about', () => ({
       version: buildInfo().label,   // goes into the feedback mail, so a report names the exact build
       releaseDate: releaseDate(),
-      os: os.type() + ' ' + os.release() + ' (' + os.arch() + ')'
+      os: isMac ? mac.systemName() : os.type() + ' ' + os.release() + ' (' + os.arch() + ')'
     }));
     ipcMain.handle('app:openExternal', (_e, url) => {
       if (!isAllowedExternal(String(url))) return { ok: false, error: 'That link is not allowed.' };
@@ -298,6 +330,7 @@ if (!app.requestSingleInstanceLock()) {
     applyStartup(readSettings());
     updater.noteInstalled();
     createWindow();
+    setTimeout(() => { dockClicks = true; }, 5000);
     setTimeout(autoUpdateTick, 20 * 1000);
     setInterval(autoUpdateTick, AUTO_TICK_MS);
   });

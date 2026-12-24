@@ -5,11 +5,12 @@ name: Claude Kavach - build and release
 # a top-level  folder. It publishes namespaced tags (claude-v<version>).
 #
 # One workflow for every platform and every check (project standard: one single
-# CI pipeline). It checks the repo (structure, Firestore rules) and builds whatever code
-# exists - Android (Kavach Kid, Kavach Family) and Windows (Kavach Desktop);
-# macOS is skipped until a macOS app exists - and leaves exactly ONE artifact:
-#   Kavach_Claude_<version>.zip  ->  Android/  portable/  windows-x64/  (macOS/ later)
-# portable/ holds the no-install exe; windows-x64/ holds the 64-bit installer.
+# CI pipeline). It checks the repo (structure, Firestore rules) and builds every app -
+# Android (Kavach Kid, Kavach Family), Windows (Kavach Desktop) and macOS (Kavach
+# Desktop, the same code as Windows, for Apple silicon) - and leaves exactly ONE artifact:
+#   Kavach_Claude_<version>.zip  ->  Android/  portable/  windows-x64/  macOS/
+# portable/ holds the no-install exe; windows-x64/ holds the 64-bit installer;
+# macOS/ holds the disk image (.dmg).
 # Each file inside is named <App>_<version>. All Kavach apps share ONE version,
 # VERSION: any change bumps it, and every app is rebuilt with it.
 #
@@ -18,7 +19,7 @@ name: Claude Kavach - build and release
 # but only when every APK is release-signed and has the real Firebase config.
 #
 # In-app updates: this repo is public, so the apps download straight from its
-# Releases. Each release claude-v<version> carries the zip, the four app files
+# Releases. Each release claude-v<version> carries the zip, the five app files
 # and latest.json; the newest latest.json is also copied to the fixed release
 # "claude-feed", the one address every app's "Check for updates" reads. The
 # release job ends by reading that feed and its files without signing in and
@@ -34,12 +35,23 @@ name: Claude Kavach - build and release
 #   KAVACH_KEY_PASSWORD        key password
 # Without them the build still runs (debug key + placeholder config) so CI
 # stays useful, but nothing is published as a release.
+#
+# Optional, macOS only (the same five names as the Evict repo). Kavach Desktop for
+# the Mac is used on its owner's own Mac, so it needs none of them: without them the
+# app is ad-hoc signed and macOS asks once for "Open Anyway" (macOS/README.md). When
+# ALL five exist, the macos job signs with the Developer ID and notarises instead:
+#   MACOS_CERT_P12_BASE64      the "Developer ID Application" certificate + key as .p12, base64
+#   MACOS_CERT_PASSWORD        the password of that .p12
+#   APPLE_ID                   the Apple ID of the Apple Developer Program account
+#   APPLE_TEAM_ID              the 10-character Team ID
+#   APPLE_APP_PASSWORD         an app-specific password for that Apple ID
 
 on:
   pull_request:
     paths:
       - "android/**"
       - "windows/**"
+      - "macOS/**"
       - "firebase/**"
       - "scripts/**"
       - "docs/**"
@@ -53,6 +65,7 @@ on:
     paths:
       - "android/**"
       - "windows/**"
+      - "macOS/**"
       - "firebase/**"
       - "scripts/**"
       - "docs/**"
@@ -106,7 +119,7 @@ jobs:
       - name: Required files present
         run: |
           set -e
-          required="README.md docs/DESIGN.md docs/DATA_MODEL.md docs/SECURITY.md firebase.json firebase/firestore.rules firebase/firestore.indexes.json android/sender/README.md android/receiver/README.md windows/receiver/README.md"
+          required="README.md docs/DESIGN.md docs/DATA_MODEL.md docs/SECURITY.md firebase.json firebase/firestore.rules firebase/firestore.indexes.json android/sender/README.md android/receiver/README.md windows/receiver/README.md macOS/README.md macOS/icon.png macOS/build-dmg.sh macOS/ci-check.sh"
           for f in $required; do
             if [ -f "$f" ]; then
               echo "ok: $f"
@@ -151,7 +164,7 @@ jobs:
           set -e
           V=$(tr -d ' \r\n' < VERSION)
           mkdir -p "$RUNNER_TEMP/feed"
-          for f in "KavachKid_$V.apk" "KavachFamily_$V.apk" "KavachDesktop_Setup_$V.exe" "KavachDesktop_$V.exe"; do
+          for f in "KavachKid_$V.apk" "KavachFamily_$V.apk" "KavachDesktop_Setup_$V.exe" "KavachDesktop_$V.exe" "KavachDesktop_$V.dmg"; do
             echo "$f" > "$RUNNER_TEMP/feed/$f"
           done
           python3 scripts/make_update_feed.py "$V" "$RUNNER_TEMP/feed" "${{ github.repository }}" > /dev/null
@@ -162,6 +175,9 @@ jobs:
           fi
           echo "A feed pointing at another repo is refused, as it must be."
           bash -n scripts/publish_release.sh
+          bash -n macOS/build-dmg.sh
+          bash -n macOS/ci-check.sh
+          bash -n windows/receiver/scripts/ci-firebase-config.sh
 
   firestore-rules:
     runs-on: ubuntu-latest
@@ -337,38 +353,7 @@ jobs:
         shell: bash
         env:
           KAVACH_DESKTOP_CONFIG: ${{ secrets.KAVACH_DESKTOP_CONFIG }}
-        run: |
-          # Decide the final firebase-config.json baked into the exe:
-          #  1. If the committed file already holds a real web key, it WINS — a stale
-          #     or malformed KAVACH_DESKTOP_CONFIG secret can never clobber it.
-          #  2. Otherwise, if the secret is set and valid JSON, use the secret.
-          #  3. Otherwise keep the committed placeholder.
-          # A missing/malformed secret never crashes the job; a placeholder is just
-          # classified as such so the release gate blocks it on main.
-          # NOTE: the node scripts are SINGLE-quoted so bash does not expand ${35}
-          # or $/ inside the key regex.
-          committed_real() {
-            node -e 'try{const c=require("./firebase-config.json");const k=String(c.apiKey||"");process.exit(/^AIza[0-9A-Za-z_-]{35}$/.test(k)&&!/placeholder|dummy|REPLACE/i.test(k)?0:1)}catch(e){process.exit(1)}'
-          }
-          if committed_real; then
-            echo "Using the real Firebase web config committed in the repo."
-          elif [ -n "$KAVACH_DESKTOP_CONFIG" ]; then
-            printf '%s' "$KAVACH_DESKTOP_CONFIG" > firebase-config.secret.json
-            if node -e 'JSON.parse(require("fs").readFileSync("firebase-config.secret.json","utf8"))' 2>/dev/null; then
-              mv firebase-config.secret.json firebase-config.json
-            else
-              echo "::warning::KAVACH_DESKTOP_CONFIG is not valid JSON; keeping the committed config. Re-save the secret as strict JSON with every key in double quotes, or commit the real web config."
-              rm -f firebase-config.secret.json
-            fi
-          fi
-          KIND=$(node -e 'const c=require("./firebase-config.json");for(const k of ["apiKey","authDomain","projectId","appId"])if(!c[k]){process.stderr.write("missing "+k);process.exit(0)}const key=String(c.apiKey);const real=/^AIza[0-9A-Za-z_-]{35}$/.test(key)&&!/placeholder|dummy|REPLACE/i.test(key);process.stdout.write(real?"real":"placeholder")')
-          KIND="${KIND:-placeholder}"
-          echo "kind=$KIND" >> "$GITHUB_OUTPUT"
-          if [ "$KIND" = "real" ]; then
-            echo "Baked in the real Firebase web config (project $(node -p "require('./firebase-config.json').projectId"))."
-          else
-            echo "::warning::Kavach Desktop has only the placeholder Firebase config (secret missing, invalid, or malformed): it cannot connect to Firebase and is not releasable. Set KAVACH_DESKTOP_CONFIG to the real web config as strict JSON, or commit the real web config over firebase-config.json."
-          fi
+        run: bash scripts/ci-firebase-config.sh
 
       - name: Unit tests
         run: npm test
@@ -400,8 +385,92 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  # Kavach Desktop for macOS: the same code as the Windows app (windows/receiver), packaged
+  # for Apple silicon. The Mac-only parts (icon, disk-image script, checks) are in macOS/.
+  macos:
+    needs: version
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: windows/receiver
+        shell: bash
+    env:
+      # Developer ID signing + notarisation switch on by themselves once all five secrets exist
+      # (see the top of this file). Until then the app is ad-hoc signed.
+      DEVELOPER_ID: ${{ secrets.MACOS_CERT_P12_BASE64 != '' && secrets.MACOS_CERT_PASSWORD != '' && secrets.APPLE_ID != '' && secrets.APPLE_TEAM_ID != '' && secrets.APPLE_APP_PASSWORD != '' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: windows/receiver/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Firebase config (baked into the app)
+        id: dconfig
+        env:
+          KAVACH_DESKTOP_CONFIG: ${{ secrets.KAVACH_DESKTOP_CONFIG }}
+        run: bash scripts/ci-firebase-config.sh
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build the app and the disk image (ad-hoc signed)
+        if: env.DEVELOPER_ID != 'true'
+        env:
+          KAVACH_BUILD_LABEL: ${{ needs.version.outputs.name }}
+          # electron-builder must not look for a certificate; macOS/build-dmg.sh signs the app.
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          npm run dist:mac
+          ls -la dist/ dist/mac-arm64/
+          bash "$GITHUB_WORKSPACE/macOS/build-dmg.sh" "dist/mac-arm64/Kavach Desktop.app" "dist/KavachDesktop_${VER}.dmg"
+          echo "::notice::Kavach Desktop for macOS is ad-hoc signed (no Developer ID secrets): the first open needs Open Anyway in System Settings > Privacy & Security."
+
+      - name: Build, sign with the Developer ID and notarise
+        if: env.DEVELOPER_ID == 'true'
+        env:
+          KAVACH_BUILD_LABEL: ${{ needs.version.outputs.name }}
+          CSC_LINK: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          CSC_KEY_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          npm run dist:mac:signed
+          ls -la dist/
+          spctl --assess --type execute -vv "dist/mac-arm64/Kavach Desktop.app"
+
+      - name: Check the disk image, the update swap and that the app opens
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          test -f "dist/KavachDesktop_${VER}.dmg" || { echo "::error::disk image missing"; exit 1; }
+          bash "$GITHUB_WORKSPACE/macOS/ci-check.sh" "dist/KavachDesktop_${VER}.dmg" "$VER"
+
+      - name: Stage disk image
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          OUT="$GITHUB_WORKSPACE/stage"
+          mkdir -p "$OUT/macOS" "$OUT/_status"
+          cp "dist/KavachDesktop_${VER}.dmg" "$OUT/macOS/KavachDesktop_${VER}.dmg"
+          if [ "$DEVELOPER_ID" = "true" ]; then SIGN="Developer ID, notarised"; else SIGN="ad-hoc"; fi
+          echo "macOS/KavachDesktop_${VER}.dmg (Apple silicon)|${SIGN}|${{ steps.dconfig.outputs.kind }}" > "$OUT/_status/KavachDesktop-macOS.txt"
+
+      - name: Upload part
+        uses: actions/upload-artifact@v7
+        with:
+          name: part-macos-KavachDesktop
+          path: stage/
+          retention-days: 1
+          if-no-files-found: error
+
   package:
-    needs: [version, android, windows]
+    needs: [version, android, windows, macos]
     runs-on: ubuntu-latest
     permissions:
       actions: write   # delete the intermediate part-* artifacts
@@ -435,7 +504,7 @@ jobs:
           rm -rf bundle/_status
           echo "" >> "$GITHUB_STEP_SUMMARY"
           if [ "$READY" = "true" ]; then
-            echo "All APKs are release-signed with the real Firebase config." >> "$GITHUB_STEP_SUMMARY"
+            echo "All APKs are release-signed and every app has the real Firebase config." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "**Not releasable:** add the signing and Firebase secrets (see the top of this workflow)." >> "$GITHUB_STEP_SUMMARY"
           fi

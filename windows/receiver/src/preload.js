@@ -4,6 +4,9 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('kavach', {
+  // 'darwin' on the Mac: the page words a few lines for macOS (menu bar, not tray).
+  platform: process.platform,
+  onOpenSettings: (cb) => ipcRenderer.on('ui:openSettings', (_e, group) => cb(String(group || ''))),
   getConfig: () => ipcRenderer.invoke('config:get'),
   copyText: (text) => ipcRenderer.invoke('clip:write', String(text)),
   copyTable: (table) => ipcRenderer.invoke('clip:writeTable', { text: String(table.text), html: String(table.html) }),

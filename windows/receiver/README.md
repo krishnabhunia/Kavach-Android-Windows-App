@@ -3,6 +3,11 @@
 Parent app for Windows. Part of the **first release** together with Kavach Kid
 (Android sender).
 
+Since 1.25.0 the same code is also **Kavach Desktop for macOS** (Apple silicon). What
+the Mac does differently, how to install it and how it updates itself is in
+[`../../macOS/README.md`](../../macOS/README.md); the Mac-only code is `src/mac.js` and
+`src/shared/mac.js`. Nothing on Windows changed with it.
+
 **Stack:** Electron · Firebase Web SDK (Auth, Firestore) · Leaflet + OpenStreetMap
 
 **App id:** `com.krishna.kavach.desktop` · **Version:** same as `VERSION` (all Kavach apps share one version) · **Delivery (64-bit):** installer `windows-x64/KavachDesktop_<version>.exe` (per-user, no admin needed; Start menu + desktop shortcut; choose the folder) **or** portable `portable/KavachDesktop_<version>.exe` (runs without installing). Both keep the same settings and sign-in.
@@ -57,7 +62,7 @@ Parent app for Windows. Part of the **first release** together with Kavach Kid
 | SrNo. | Place | Shows |
 |---|---|---|
 | 1 | Window title | "Kavach Desktop 1.24.0"; on a test (pull-request) build the full name, "Kavach Desktop 1.24.0-beta.95" |
-| 2 | Settings › Updates, first line | "Kavach Desktop 1.24.0 · Release · Installer" (or "· Beta", "· Portable") |
+| 2 | Settings › Updates, first line | "Kavach Desktop 1.24.0 · Release · Installer" (or "· Beta", "· Portable"; on the Mac "· Mac app") |
 | 3 | Main window, beside the name | nothing (removed in 1.24.0; the window title is the place) |
 | 4 | Settings › About Us | no version (removed in 1.24.0); "Released on dd-MMM-yyyy" stays, and the feedback mail still names the exact build |
 | 5 | The child's Kavach Kid | see row 4c of the feature table above |

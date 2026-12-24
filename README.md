@@ -2,7 +2,7 @@
 
 Parent–child device monitoring, built as a small family of apps around one Firebase backend.
 
-A parent can see, from their own phone or a Windows PC, their child's phone activity — incoming/outgoing SMS, call log, battery and charging state — and request the phone's current location on demand. Kavach is **transparent by design**: the child's app plainly shows that it is active and what it shares. It is intended for a parent monitoring their own minor child's device, with the child's awareness.
+A parent can see, from their own phone, a Windows PC or a Mac, their child's phone activity — incoming/outgoing SMS, call log, battery and charging state — and request the phone's current location on demand. Kavach is **transparent by design**: the child's app plainly shows that it is active and what it shares. It is intended for a parent monitoring their own minor child's device, with the child's awareness.
 
 ## Apps
 
@@ -10,7 +10,7 @@ A parent can see, from their own phone or a Windows PC, their child's phone acti
 |-----|----------|------|-------|
 | Kavach Kid | Android | Sender (child's phone) | Kotlin |
 | Kavach Family | Android | Receiver (parent's phone) | Kotlin |
-| Kavach Desktop | Windows | Receiver (parent's PC) | Electron + Firebase Web SDK |
+| Kavach Desktop | Windows, macOS (Apple silicon, since 1.25.0) | Receiver (parent's PC or Mac) | Electron + Firebase Web SDK |
 
 ## Tracked signals
 
@@ -27,7 +27,7 @@ Both phones and the PC talk only to **Firebase** — never directly to each othe
 
 - **Firestore** stores the device record, telemetry (SMS, calls, locations) and parent commands.
 - **FCM** delivers instant pushes to the parent phone and wakes the child phone for a locate request.
-- **Windows** uses Firestore real-time listeners (`onSnapshot`) — no FCM needed on the desktop.
+- **Windows and macOS** use Firestore real-time listeners (`onSnapshot`) — no FCM needed on the desktop.
 
 See [`docs/DESIGN.md`](docs/DESIGN.md) for the full design and [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) for the Firestore schema.
 
@@ -38,7 +38,8 @@ android/
   sender/      Kavach Kid    (child's phone)
   receiver/    Kavach Family (parent's phone)
 windows/
-  receiver/    Kavach Desktop (Electron)
+  receiver/    Kavach Desktop (Electron) - the one code for Windows and macOS
+macOS/         What the Mac build needs on top: icon, disk-image script, checks
 firebase/      Firestore security rules + indexes (shared backend)
 docs/          Design, data model, security notes
 ```

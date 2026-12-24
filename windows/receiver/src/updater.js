@@ -3,6 +3,7 @@
 // Kavach Desktop — updates from the Kavach repo's own GitHub Releases (main process).
 // The installed app downloads the new installer and runs it; the portable app
 // downloads the new portable exe next to the current one and restarts into it.
+// The Mac app downloads the new disk image and swaps the app in its folder (mac.js).
 // Every download must match the SHA-256 listed in the feed.
 //
 // "Update automatically" (Settings → Updates, ticked by default): one check a
@@ -18,9 +19,12 @@ const { spawn } = require('child_process');
 const { Readable, Transform } = require('stream');
 const { pipeline } = require('stream/promises');
 const {
-  FEED_URL, RELEASES_API, RELEASES_PAGE, isNewer, compareVersions, pickWindowsAsset, parseReleases, tagFeedUrl,
+  FEED_URL, RELEASES_API, RELEASES_PAGE, isNewer, compareVersions, pickWindowsAsset, pickMacAsset, parseReleases, tagFeedUrl,
   dueForCheck, canInstallNow, needsAdmin, autoStep, mayInstallNow, needsRecheck, partFileName, isOldPart, silentInstallCommand, isRelease
 } = require('./shared/update.js');
+const mac = require('./mac.js');
+
+const isMac = mac.isMac;
 
 const STATE_FILE = 'update-state.json';
 
@@ -84,7 +88,9 @@ function removeStaged(staged) {
   try { fs.rmSync(staged.file, { force: true }); } catch (e) { log('old download not removed', e.message); }
 }
 
+/** A silent install is not possible: Windows would ask for an administrator, or the Mac app cannot replace itself where it is. */
 function isAdminInstall() {
+  if (isMac) return app.isPackaged && !mac.canSwap();
   return app.isPackaged && !isPortable() && needsAdmin(process.execPath, process.env);
 }
 
@@ -93,7 +99,26 @@ function isPortable() {
 }
 
 function userAgent() {
-  return 'KavachDesktop/' + app.getVersion() + ' (Windows)';
+  return 'KavachDesktop/' + app.getVersion() + (isMac ? ' (macOS)' : ' (Windows)');
+}
+
+/** The download for this computer from a parsed feed: the Mac disk image, the Windows installer or the portable exe. */
+function pickAsset(feed) {
+  return isMac ? pickMacAsset(feed) : pickWindowsAsset(feed, isPortable());
+}
+
+/** A staged download written as a feed, so it is checked again exactly as a feed entry would be. */
+function stagedFeed(staged) {
+  const entry = { url: staged.url, sha256: staged.sha256 };
+  if (isMac) return { version: staged.version, mac: { dmg: entry } };
+  return { version: staged.version, windows: { [isPortable() ? 'portable' : 'installer']: entry } };
+}
+
+/** How this copy was installed, for Settings › Updates. */
+function kindName() {
+  if (!app.isPackaged) return 'Development build';
+  if (isMac) return 'Mac app';
+  return isPortable() ? 'Portable' : 'Installer';
 }
 
 async function fetchJson(url, maxBytes) {
@@ -113,7 +138,7 @@ async function check() {
     if (!res.ok) return { current, available: false, error: 'Update server answered HTTP ' + res.status + '.' };
     const text = await res.text();
     if (text.length > MAX_FEED_BYTES) return { current, available: false, error: 'Update feed is too large.' };
-    const asset = pickWindowsAsset(JSON.parse(text), isPortable());
+    const asset = pickAsset(JSON.parse(text));
     found = asset && isNewer(asset.version, current) ? asset : null;
     writeState({ lastCheck: Date.now(), latest: asset ? asset.version : (readState().latest || null) });
     return { current, available: !!found, version: found ? found.version : null };
@@ -171,9 +196,9 @@ async function download(asset, dest, onProgress) {
 /** Every published version for Settings → Updates → Other versions. */
 async function listVersions() {
   const current = app.getVersion();
-  const kind = isPortable() ? 'Portable' : (app.isPackaged ? 'Installer' : 'Development build');
+  const kind = kindName();
   try {
-    const versions = parseReleases(await fetchJson(RELEASES_API, MAX_LIST_BYTES));
+    const versions = parseReleases(await fetchJson(RELEASES_API, MAX_LIST_BYTES), isMac ? '.dmg' : null);
     return { current, kind, versions };
   } catch (e) {
     if (e && e.message === 'not published yet') return { current, kind, versions: [], error: 'No versions published yet.' };
@@ -186,11 +211,11 @@ async function applyVersion(tag, status) {
   if (busy) return { ok: false, error: 'An update is already running.' };
   let asset;
   try {
-    asset = pickWindowsAsset(await fetchJson(tagFeedUrl(String(tag)), MAX_FEED_BYTES), isPortable());
+    asset = pickAsset(await fetchJson(tagFeedUrl(String(tag)), MAX_FEED_BYTES));
   } catch (e) {
     return { ok: false, error: 'Could not read that version: ' + (e && e.message ? e.message : String(e)) };
   }
-  if (!asset) return { ok: false, error: 'That version has no Windows download.' };
+  if (!asset) return { ok: false, error: 'That version has no ' + (isMac ? 'Mac' : 'Windows') + ' download.' };
   if (compareVersions(asset.version, app.getVersion()) === 0) return { ok: false, error: 'That version is already installed.' };
   return install(asset, status);
 }
@@ -218,7 +243,21 @@ async function install(asset, status) {
     status('Downloading Kavach Desktop ' + asset.version + '…');
     await download(asset, part, (pct) => status('Downloading Kavach Desktop ' + asset.version + '… ' + pct + '%'));
     fs.renameSync(part, dest);
-    if (isPortable()) {
+    if (isMac) {
+      if (!mac.canSwap()) {
+        // Run from the disk image, or from a folder this user cannot write to: the app cannot
+        // replace itself, so the new disk image is opened for the user to drag it over.
+        const failed = await shell.openPath(dest);
+        if (failed) throw new Error(failed);
+        status('Drag Kavach Desktop onto Applications in the window that opened, then open it again.');
+        busy = false;
+        return { ok: true };
+      }
+      status('Installing Kavach Desktop ' + asset.version + '…');
+      // A script waits for this app to close, swaps the app and opens the new one (mac.js).
+      await mac.swap(dest, false);
+      setTimeout(() => app.exit(0), 300);
+    } else if (isPortable()) {
       status('Restarting into Kavach Desktop ' + asset.version + '…');
       // Start the new exe only after this one has exited (it holds the single-instance lock).
       app.relaunch({ execPath: dest, args: [] });
@@ -282,6 +321,16 @@ async function installStaged(staged, live) {
     return false;
   }
   const hidden = !!(now.window && now.window.hidden);
+  if (isMac) {
+    if (!mac.canSwap()) {
+      writeState({ manual: staged.version, note: 'Kavach Desktop cannot replace itself where it is now. Use "Update to v' + staged.version + '" at the top.' });
+      return false;
+    }
+    // The script waits for this app to close, swaps the app in its folder and opens it again.
+    await mac.swap(staged.file, hidden);
+    setTimeout(() => app.exit(0), 300);
+    return true;
+  }
   if (isPortable()) {
     app.relaunch({ execPath: staged.file, args: hidden ? ['--hidden'] : [] });
     app.exit(0);
@@ -329,10 +378,7 @@ async function autoTick(env) {
     } else if (!found && st.staged && isRelease(st.staged.version) && isNewer(st.staged.version, app.getVersion())) {
       // After a restart the download is still waiting to be installed. The asset is checked again as a
       // feed entry would be, so "Update to vx.y.z" can also fetch it by hand.
-      found = pickWindowsAsset(
-        { version: st.staged.version, windows: { [isPortable() ? 'portable' : 'installer']: { url: st.staged.url, sha256: st.staged.sha256 } } },
-        isPortable()
-      ) || { version: st.staged.version };
+      found = pickAsset(stagedFeed(st.staged)) || { version: st.staged.version };
     }
     const version = found ? found.version : null;
     const step = autoStep({
@@ -365,7 +411,8 @@ function state(auto) {
   return {
     auto: !!auto,
     current,
-    kind: isPortable() ? 'Portable' : (app.isPackaged ? 'Installer' : 'Development build'),
+    kind: kindName(),
+    mac: isMac,
     lastCheck: typeof st.lastCheck === 'number' ? st.lastCheck : 0,
     latest: typeof st.latest === 'string' ? st.latest : null,
     lastUpdate: st.lastUpdate && typeof st.lastUpdate === 'object' ? st.lastUpdate : null,

@@ -19,6 +19,7 @@ function problems(feed, expected) {
   for (const [label, portable] of [['windows.installer', false], ['windows.portable', true]]) {
     if (!u.pickWindowsAsset(feed, portable)) out.push(label + ' is not accepted by Kavach Desktop');
   }
+  if (!u.pickMacAsset(feed)) out.push('mac.dmg is not accepted by Kavach Desktop for macOS');
   for (const app of ['KavachKid', 'KavachFamily']) {
     const e = feed.android && feed.android[app];
     const asset = e && typeof e.url === 'string' ? u.assetParts(e.url) : null;

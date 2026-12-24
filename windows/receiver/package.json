@@ -1,8 +1,8 @@
 {
   "name": "kavach-desktop",
   "productName": "Kavach Desktop",
-  "version": "1.24.0",
-  "description": "Kavach parent app for Windows: live SMS, calls, battery and Locate now from the paired child phone.",
+  "version": "1.25.0",
+  "description": "Kavach parent app for Windows and macOS: live SMS, calls, battery and Locate now from the paired child phone.",
   "author": "Krishna Dipayan Bhunia",
   "license": "UNLICENSED",
   "private": true,
@@ -13,7 +13,9 @@
     "start": "npm run build:renderer && electron .",
     "test": "node --test test/*.test.js",
     "build-info": "node scripts/build-info.js",
-    "dist": "npm run build:renderer && npm run build-info && electron-builder --win nsis portable --x64 --publish never"
+    "dist": "npm run build:renderer && npm run build-info && electron-builder --win nsis portable --x64 --publish never",
+    "dist:mac": "npm run build:renderer && npm run build-info && electron-builder --mac dir --arm64 --publish never",
+    "dist:mac:signed": "npm run build:renderer && npm run build-info && electron-builder --mac dmg --arm64 --publish never"
   },
   "build": {
     "appId": "com.krishna.kavach.desktop",
@@ -22,6 +24,7 @@
       "src/main.js",
       "src/preload.js",
       "src/updater.js",
+      "src/mac.js",
       "src/shared/**",
       "src/renderer/index.html",
       "src/renderer/styles.css",
@@ -48,6 +51,23 @@
           ]
         }
       ]
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.utilities",
+      "icon": "../../macOS/icon.png",
+      "artifactName": "KavachDesktop_${version}.${ext}"
+    },
+    "dmg": {
+      "title": "Kavach Desktop",
+      "artifactName": "KavachDesktop_${version}.${ext}"
     },
     "portable": {
       "artifactName": "KavachDesktop_${version}.${ext}"
