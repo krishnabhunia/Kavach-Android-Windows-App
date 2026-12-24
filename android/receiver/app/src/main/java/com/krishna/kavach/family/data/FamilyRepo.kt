@@ -34,7 +34,14 @@ data class ChildDevice(
     /** The phone's model as Kavach Kid reports it (name is the parent's rename, if any). */
     val model: String = name,
     val batteryLevel: Int? = null,
-    val charging: Boolean = false
+    val charging: Boolean = false,
+    /** What Kavach Kid says about its own build (1.20.0+ sends appVersion, 1.23.0+ the rest). */
+    val appVersion: String? = null,
+    val appBuild: String? = null,
+    val appChannel: String? = null,
+    val appVersionCode: Long? = null,
+    val appBuiltOn: String? = null,
+    val appUpdatedAt: Long? = null
 )
 
 /** One call-log entry. */
@@ -135,7 +142,13 @@ class FamilyRepo(val accountKey: String) {
             lastSeen = d.getTimestamp("lastSeen")?.toDate()?.time,
             model = model,
             batteryLevel = (battery?.get("level") as? Number)?.toInt(),
-            charging = battery?.get("charging") == true
+            charging = battery?.get("charging") == true,
+            appVersion = d.get("appVersion") as? String,
+            appBuild = d.get("appBuild") as? String,
+            appChannel = d.get("appChannel") as? String,
+            appVersionCode = (d.get("appVersionCode") as? Number)?.toLong(),
+            appBuiltOn = d.get("appBuiltOn") as? String,
+            appUpdatedAt = (d.get("appUpdatedAt") as? com.google.firebase.Timestamp)?.toDate()?.time
         )
     }
 

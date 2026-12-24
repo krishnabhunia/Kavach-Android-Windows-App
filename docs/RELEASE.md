@@ -94,9 +94,50 @@ releases in this repo would take that place.
 
 | SrNo. | App | How it updates |
 |---|---|---|
-| 1 | Kavach Kid, Kavach Family | **Updates** section: "Check for updates daily" (default on) + "Check for updates" / "Update to x.y.z". Downloads the APK (SHA-256 checked) and opens Android's installer. The first time, Android asks to allow "Install unknown apps" for the app. The daily check notifies once per new version (Kavach Kid: not in the no-notification sync mode). |
-| 2 | Kavach Desktop | Checks at start and every 6 h; a top-right **Update to vx.y.z** button appears only when a newer version exists. Installed app: downloads and runs the new installer. Portable app: downloads the new exe next to the old one and restarts into it. |
+| 1 | Kavach Kid, Kavach Family | **Updates** section, since 1.23.0: a tick box **Update automatically** (ticked from the first start). Ticked: one check a day, and a newer full release installs by itself (see "Update automatically" below). Unticked: nothing is checked or installed by itself; "Check for updates" / "Update to x.y.z" download the APK (SHA-256 checked) and open Android's installer. |
+| 2 | Kavach Desktop | The same tick box, since 1.23.0. Ticked: one check a day by the main process; the Setup (or the portable exe) is downloaded in the background and installed with no wizard while nobody is using the window. Unticked: "Check for updates" in Settings, then the top-right **Update to vx.y.z** button; installed app: downloads and runs the new installer; portable app: downloads the new exe next to the old one and restarts into it. |
 | 3 | All apps | Settings › Updates › **Other versions** lists every version that can be installed (GitHub releases API of this repo; only `claude-v*` releases that carry `latest.json`, so 1.19.1 and later) with Upgrade / Downgrade; each version is read from its own release's `latest.json` and SHA-256 checked. Desktop installs the older installer / portable exe over the current one. Android cannot install an older version over a newer one, so a downgrade saves the APK to Downloads (Android 10+), then opens Android's uninstall prompt; the user installs the file from Downloads (Family: sign in again; Kid: pair again — the parent apps merge the old entry). |
+
+### Update automatically (1.23.0)
+
+One rule in all three apps: **ticked = the app keeps itself on the newest full release; unticked = everything by hand.**
+
+| SrNo. | Point | Kavach Kid | Kavach Family | Kavach Desktop |
+|---|---|---|---|---|
+| 1 | Check | Once a day (WorkManager) | Once a day (WorkManager) | Once a day (main process, looked at every 5 minutes) |
+| 2 | Install | At once, in the background | Only while Family is not on screen (tried again after 30 minutes, then at growing intervals) | When the window is hidden in the tray, minimised, or the PC or the window has not been used for 5 minutes |
+| 3 | How | `PackageInstaller` session with `USER_ACTION_NOT_REQUIRED` + permission `UPDATE_PACKAGES_WITHOUT_USER_ACTION` | same | `cmd /c` waits for the app to close, runs `KavachDesktop_Setup_<v>.exe --updated /S`, starts the app again; the portable exe restarts into the new exe |
+| 4 | Beta | Never: only the release feed is read, and a version with any suffix is refused (`AutoUpdate.isRelease`) | same | same (`isRelease` in `shared/update.js`) |
+| 5 | By hand (Check for updates, Update to x.y.z, Other versions with Upgrade / Downgrade) | Only with the box unticked | same | same |
+| 6 | After the update | `MY_PACKAGE_REPLACED` restarts the sync mode and reports the new version at once | - | The app starts again, hidden if it was hidden |
+
+Where a silent install is not possible the app falls back to one tap or one click, and says so in Settings › Updates:
+
+| SrNo. | Case | What the user sees |
+|---|---|---|
+| 1 | Android 8 to 11 | "x.y.z is ready" + **Update to x.y.z**: Android always asks for a confirmation there |
+| 2 | "Install unknown apps" not allowed for the app | The same; Kavach Kid shows **Install updates · Fix** in Permissions check |
+| 3 | The phone maker's installer or Play Protect steps in | The same (`STATUS_PENDING_USER_ACTION`); the app never opens a confirmation from the background |
+| 4 | Android 17 and later | The same, until `targetSdk` is raised from 34 to 35 (Android demands a newer target on each release) |
+| 5 | Kavach Desktop installed for all users (under Program Files) | The top-right **Update to vx.y.z** button, because Windows asks for an administrator |
+
+The release that brings the tick box (1.23.0) is installed by hand one last time, in every app.
+
+#### Device checklist for 1.23.0 (only a real phone and PC can prove these)
+
+| SrNo. | Check | Expected |
+|---|---|---|
+| 1 | Kid on Android 12+: publish a higher test release, wait a day or tap **Check now** | The new version installs with no screen; Settings › Updates shows "Last update: old → new"; sync keeps running |
+| 2 | Kid: is anything shown by Play Protect or the phone maker's installer? | If yes: Settings shows "x.y.z is ready" and **Update to x.y.z**; one tap installs it |
+| 3 | Kid on Android 8 to 11 | "x.y.z is ready" and the button, never a silent install |
+| 4 | Kid: Permissions check with "Install unknown apps" off | Row **Install updates** with **Fix**; Fix opens Android's page for Kavach Kid |
+| 5 | Kid, Family, Desktop: untick the box | "Automatic updates are off"; Check for updates and Other versions appear; nothing installs by itself |
+| 6 | Family: tap **Check now** with a newer release published | "found. It installs by itself when Kavach Family is closed"; with the app closed it updates at the next try (the first is 30 minutes later) |
+| 7 | Desktop, installed for one user: leave it minimised or in the tray with a newer release published | It closes, installs with no wizard and comes back (hidden if it was in the tray) |
+| 8 | Desktop portable | It restarts into the new exe next to the old one |
+| 9 | Desktop installed for all users | No silent install; the **Update to vx.y.z** button shows |
+| 10 | Desktop and Family, with a paired Kid on 1.23.0 | "Kavach Kid 1.23.0 · Release · up to date", and the detail line with build, built date and "updated itself on" |
+| 11 | A Kid on a pull-request build | "Kavach Kid 1.23.0-beta.N · Beta" in Desktop and Family |
 
 ### What protects an update
 

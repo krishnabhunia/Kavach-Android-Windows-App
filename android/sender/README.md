@@ -39,9 +39,22 @@ parent's code; unpairing is done from the parent app), **Updates** (incl. other 
 seconds; otherwise the 15-minute job or opening the app). When the parent removes the phone,
 Kavach Kid stops uploading and shows "Not paired".
 
-## Updates (1.10.0)
+## Updates (1.10.0, automatic since 1.23.0)
 
-Settings has an **Updates** section: "Check for updates daily" (on by default) and a
-"Check for updates" / "Update to x.y.z" button. The APK comes from this repo's own GitHub
-Releases (since 1.19.1), is SHA-256 checked, and is installed through Android's installer (allow "Install unknown
-apps" for Kavach Kid the first time). In the no-notification sync mode the daily check stays silent.
+Settings has an **Updates** section with a tick box **Update automatically**, ticked from the
+first start. Ticked: Kavach Kid checks this repo's release feed once a day and installs a newer
+full release in the background, with no screen (Android 12 or later, and "Install unknown apps"
+allowed once for Kavach Kid - Permissions check has a row **Install updates** for it). A beta is
+never installed. Where Android will not install silently, Settings shows "x.y.z is ready" and
+**Update to x.y.z**: one tap finishes it. Unticked: nothing is checked or installed by itself;
+"Check for updates" / "Update to x.y.z" and **Other versions** (upgrade or downgrade) work by hand.
+The APK always comes from this repo's own GitHub Releases, is SHA-256 checked, and Android
+refuses one signed with another key. Details and the device checklist: `docs/RELEASE.md`.
+
+## The exact version, for the parent (1.23.0)
+
+Kavach Kid writes its exact build to its device record with every heartbeat, and at once after
+an update: `appVersion`, `appVersionCode`, `appBuild`, `appChannel`, `appBuiltOn`, `appUpdatedAt`
+(`docs/DATA_MODEL.md`). Kavach Desktop and Kavach Family show it as
+"Kavach Kid 1.23.0 · Release · up to date".
+

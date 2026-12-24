@@ -207,6 +207,8 @@ jobs:
     env:
       GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
       KAVACH_KEYSTORE_BASE64: ${{ secrets.KAVACH_KEYSTORE_BASE64 }}
+      # The exact build, shown in each app and reported by Kavach Kid: "1.24.0" on main, "1.24.0-beta.<run>" on a pull request.
+      KAVACH_BUILD_LABEL: ${{ needs.version.outputs.name }}
     steps:
       - uses: actions/checkout@v7
 
@@ -372,6 +374,8 @@ jobs:
         run: npm test
 
       - name: Build installer and portable exe (x64)
+        env:
+          KAVACH_BUILD_LABEL: ${{ needs.version.outputs.name }}
         run: npm run dist
 
       - name: Stage exe

@@ -11,6 +11,7 @@ import com.krishna.kavach.kid.data.FirebaseRepo
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import com.krishna.kavach.kid.data.PairState
+import com.krishna.kavach.update.UpdatePrefs
 
 /**
  * The 15-minute safety net. Answers pending Locate requests, then Drains the incremental backlog by id first (covers
@@ -42,7 +43,7 @@ class SentSmsWorker(context: Context, params: WorkerParameters) : Worker(context
         val s = BatteryReader.read(applicationContext) ?: return
         if (s.level < 0) return
         val done = CountDownLatch(1)
-        FirebaseRepo().updateBattery(uid, s.level, s.charging) { done.countDown() }
+        FirebaseRepo().updateBattery(uid, s.level, s.charging, UpdatePrefs.lastUpdate(applicationContext)?.third) { done.countDown() }
         done.await(30, TimeUnit.SECONDS)
     }
 }

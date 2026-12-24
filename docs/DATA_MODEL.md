@@ -7,7 +7,7 @@ device record keyed by `childId`.
 
 | Path | Fields | Written by | Read by |
 |------|--------|-----------|---------|
-| `devices/{childId}` | `name` (phone model, set by Kavach Kid), `alias` (the parent's rename; Kavach Kid never writes it), `ownerUid`, `deviceUid`, `hwId` (Android ID), `pairedAt`, `fcmToken`, `lastSeen`, `battery`, `appVersion` (Kavach Kid's own version, written with every heartbeat from 1.20.0; absent = an older Kid) | Child + Parent | Parent |
+| `devices/{childId}` | `name` (phone model, set by Kavach Kid), `alias` (the parent's rename; Kavach Kid never writes it), `ownerUid`, `deviceUid`, `hwId` (Android ID), `pairedAt`, `fcmToken`, `lastSeen`, `battery`, `appVersion` (Kavach Kid's own version, written with every heartbeat from 1.20.0; absent = an older Kid), and from 1.23.0 the exact build with it: `appVersionCode`, `appBuild` (`1.24.0`, or `1.24.0-beta.412` for a pull-request build), `appChannel` (`release` / `beta`), `appBuiltOn` (dd-MMM-yyyy), and `appUpdatedAt` (when the phone changed to this version; written right after an update) | Child + Parent | Parent |
 | `devices/{childId}/sms/{id}` | `address`, `body`, `type` (in/out), `ts` | Child | Parent |
 | `devices/{childId}/calls/{id}` | `number`, `type` (in/out/missed), `duration`, `ts` | Child | Parent |
 | `devices/{childId}/locations/{id}` | `lat`, `lng`, `accuracy`, `ts`, `cmdId` (the request it answers), `fixAgeSec` (only when an older last-known fix was used), `track` (true for a live-tracking fix) | Child | Parent |

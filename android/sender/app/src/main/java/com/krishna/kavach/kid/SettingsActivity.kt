@@ -69,10 +69,14 @@ class SettingsActivity : AppCompatActivity() {
         val updSection = accordion.section(GROUP_UPDATES, "Updates")
 
         buildSync(syncSection.body)
-        updates = UpdatePanel(this, updSection.body, MainActivity.APP_KEY, getString(R.string.app_name))
+        updates = UpdatePanel(this, updSection.body, MainActivity.APP_KEY, getString(R.string.app_name),
+            buildLabel = BuildConfig.BUILD_LABEL,
+            onAutoChanged = { auto -> versions.setVisible(!auto, loadNow = !auto) })
         versions = VersionsPanel(this, updSection.body, MainActivity.APP_KEY, getString(R.string.app_name),
             "Kavach Kid: pair again afterwards; the parent apps merge the old entry automatically.")
-        accordion.onOpen = { key -> if (key == GROUP_UPDATES) versions.load() }
+        // Updating or downgrading by hand is only for the unticked "Update automatically" box.
+        versions.setVisible(!UpdatePrefs.isAuto(this))
+        accordion.onOpen = { key -> if (key == GROUP_UPDATES && !UpdatePrefs.isAuto(this)) versions.load() }
 
         AboutUs.build(this, root, getString(R.string.app_name), BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, BuildConfig.RELEASE_DATE)
 
@@ -127,6 +131,7 @@ class SettingsActivity : AppCompatActivity() {
                     // Android shows its own page with "Allow all the time".
                     askPermissions.launch(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
                 }
+            Permissions.INSTALL -> open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
             Permissions.BATTERY -> open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
             Permissions.NOTIFICATIONS ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

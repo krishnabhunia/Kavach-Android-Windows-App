@@ -62,7 +62,7 @@ class MainActivity : AppCompatActivity() {
                     .addOnFailureListener { e -> Log.e(TAG, "FCM token fetch failed", e) }
                 // Push an initial battery snapshot so the parent sees it without a plug event.
                 BatteryReader.read(this)?.let { s ->
-                    if (s.level >= 0) repo.updateBattery(uid, s.level, s.charging)
+                    if (s.level >= 0) repo.updateBattery(uid, s.level, s.charging, UpdatePrefs.lastUpdate(this)?.third)
                 }
                 refreshStatus(uid)
                 SyncMode.apply(this)

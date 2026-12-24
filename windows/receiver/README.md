@@ -16,7 +16,8 @@ Parent app for Windows. Part of the **first release** together with Kavach Kid
 | 3 | Child picker, battery level / charging, last seen | `devices/{childId}` |
 | 4 | Live SMS: **Conversations** (contacts on the left, chat bubbles on the right; received left, sent right) or **All messages** feed | `devices/{childId}/sms` |
 | 4a | Duplicate pairing merge: the same phone paired again → old entry's history moves into the new one, old entry deleted (automatic) | `devices/{childId}` |
-| 4b | Updates: checks the update feed in this repo's own GitHub Releases (release `claude-feed`, since 1.19.1) at start and every 6 h; top-right **Update to vx.y.z** button only when newer (installer → runs new installer; portable → new exe beside the old one, restarts into it) | `latest.json` |
+| 4b | Updates (automatic since 1.23.0): Settings › Updates has a tick box **Update automatically**, ticked by default. Ticked: the main process checks the update feed in this repo's own GitHub Releases (release `claude-feed`) once a day, downloads a newer full release in the background and installs it with no wizard while the window is hidden, minimised or unused for 5 minutes; a beta is never installed. Unticked: nothing by itself; "Check for updates", then the top-right **Update to vx.y.z** button (installer → runs new installer; portable → new exe beside the old one, restarts into it), and Other versions. An install for all users keeps the button, because Windows asks for an administrator | `latest.json` |
+| 4c | The child's exact Kavach Kid (1.23.0): the toolbar and Children & devices show "Kavach Kid 1.23.0 · Release · up to date", "behind x.y.z" or a beta's own label, with build, built date and "updated itself on" | `devices/{child}.appVersion`, `appBuild`, `appChannel`, … |
 | 5 | Live call log (type, number, duration, time) | `devices/{childId}/calls` |
 | 6 | Locate now + map (latest fix with accuracy circle, last 20 fixes); shows why a phone could not answer | `devices/{childId}/commands`, `locations` |
 | 7 | ⚙ **Settings** panel (1.11.0): Accounts (several email accounts, switch, sign out), Children & devices (Pair a child phone, Rename, Remove confirmed by typing the phone's name), Notifications (Windows alerts), Start-up (start with Windows, close to tray), Firebase project, Updates (other versions: upgrade / downgrade), About Us | `devices`, `pairingCodes` |
@@ -46,7 +47,7 @@ Parent app for Windows. Part of the **first release** together with Kavach Kid
 | 1 | Open Settings while on the Location tab | Settings panel fully visible, About Us readable, map behind it |
 | 2 | About Us | "Released on" = the day the release was built |
 | 3 | Toolbar, before the phone is updated | "Kavach Kid older than 1.20.0" |
-| 4 | Toolbar, after Kavach Kid 1.20.0 is installed and opened once | "Kavach Kid 1.20.0" |
+| 4 | Toolbar, after Kavach Kid 1.20.0 is installed and opened once | "Kavach Kid 1.20.0 · Release" and, since 1.23.0, "up to date" or "behind x.y.z" |
 | 5 | Start tracking with an old Kid on the phone | After 1 minute: hint to update Kavach Kid |
 | 6 | Rules published, press Stop tracking | "Stop sent · waiting for the phone", no red message |
 | 7 | Location tab with an old far-away fix | No dashed line to it; "path" is the local journey only |

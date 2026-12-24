@@ -51,7 +51,8 @@ import {
   PRESETS as TRACK_PRESETS, DEFAULT_INTERVAL_SEC, MIN_KID_VERSION as TRACK_MIN_KID_VERSION,
   durationLabel, trackStatusText, isActive as trackActive, isPendingExpired, effectiveStatus, needsPendingHint
 } from '../shared/track.js';
-import { kidVersionText, trackHint } from '../shared/kid.js';
+import { kidLine, trackHint } from '../shared/kid.js';
+import { newestKnown } from '../shared/update.js';
 import {
   generatePairingCode,
   smsDirection,
@@ -73,7 +74,7 @@ import {
   removeAccount,
   parseAccounts
 } from '../shared/settings.js';
-import { setupSettings, renderAccountsUi, renderChildrenUi, openSettings } from './settings.js';
+import { setupSettings, renderAccountsUi, renderChildrenUi, renderUpdatesUi, kidLineNodes, openSettings } from './settings.js';
 import { createAlerts } from './alerts.js';
 
 const SMS_LIMIT = 500;
@@ -90,7 +91,6 @@ const LOCATE_HINT_AFTER_MS = 60_000;
 const MERGE_BATCH = 6;
 const MERGE_PAGE = 50;
 const MERGE_RETRY_MS = 30_000;
-const UPDATE_CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 const DEFAULT_KEY = '[DEFAULT]';
 // Removing a device: small batches keep every batch well inside Firestore's
 // 20 rule look-ups per batch, whatever the rules cache.
@@ -304,8 +304,12 @@ function storeSet(key, value) {
 
 // ---------- updates ----------
 
-// Checks the update feed (the Kavach repo's GitHub Releases) at start-up and every 6 hours. The
-// top-right "Update to x.y.z" button appears only when a newer version exists.
+// What the main process knows about updates (Settings → Updates and the top bar). With
+// "Update automatically" ticked the main process checks once a day and installs by itself;
+// the top-right "Update to x.y.z" button is the by-hand way, shown only when the box is
+// unticked or a silent install is not possible (installed for all users, or refused on this PC).
+let updateInfo = null;
+
 function setupUpdates() {
   if (!window.kavach.checkUpdate) return;
   window.kavach.onUpdateStatus((text) => showUpdateStatus(text));
@@ -317,19 +321,31 @@ function setupUpdates() {
       $('updateButton').disabled = false;
     }
   });
-  checkForUpdate();
-  setInterval(checkForUpdate, UPDATE_CHECK_EVERY_MS);
+  if (window.kavach.onUpdateChanged) window.kavach.onUpdateChanged(() => { refreshUpdate(); });
+  refreshUpdate();
 }
 
-async function checkForUpdate() {
+async function refreshUpdate() {
   try {
-    const r = await window.kavach.checkUpdate();
-    if (r.error) log('Update check', r.error);
-    $('updateButton').textContent = r.available ? 'Update to v' + r.version : '';
-    show('updateButton', !!r.available);
+    updateInfo = await window.kavach.updateState();
+    const version = updateInfo.available;
+    const byHand = !updateInfo.auto || updateInfo.needsAdmin || updateInfo.needsManual;
+    $('updateButton').textContent = version && byHand ? 'Update to v' + version : '';
+    show('updateButton', !!(version && byHand));
+    renderUpdatesUi(updateInfo);
+    renderDeviceInfo();
+    renderChildrenUi();
   } catch (e) {
-    log('Update check failed', e);
+    log('Update state', e);
   }
+}
+
+/** The newest full release this app knows of, to say whether a child's Kavach Kid is up to date. */
+function newestKid() {
+  if (!updateInfo) return null;
+  // A beta build of this app does not prove that its version was released.
+  const own = updateInfo.build && updateInfo.build.channel === 'Release' ? updateInfo.current : null;
+  return newestKnown(own, updateInfo.latest);
 }
 
 function showUpdateStatus(text) {
@@ -872,7 +888,7 @@ function renderDeviceInfo() {
   const seen = d ? tsMillis(d.data.lastSeen) : null;
   $('lastSeen').textContent = d ? 'Last seen ' + ago(seen, Date.now()) : '';
   // Which Kavach Kid the phone runs: the parent cannot open the child's phone to look.
-  $('kidVersion').textContent = d ? kidVersionText(d.data) : '';
+  $('kidVersion').replaceChildren(...(d ? kidLineNodes(kidLine(d.data, newestKid())) : []));
 }
 
 function renderPairCode() {
@@ -1802,6 +1818,9 @@ function settingsApi() {
     signOutAccount,
     startAddAccount,
     devices: () => state.devices,
+    newestKid,
+    updateInfo: () => updateInfo,
+    refreshUpdate,
     childId: () => state.childId,
     renameDevice,
     openRemoveSheet,

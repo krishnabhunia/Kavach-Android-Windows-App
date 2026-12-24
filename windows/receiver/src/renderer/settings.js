@@ -5,7 +5,7 @@
 import { batteryText, ago } from '../shared/format.js';
 import { displayName, mailtoUrl } from '../shared/settings.js';
 import { compareVersions } from '../shared/update.js';
-import { kidVersionText } from '../shared/kid.js';
+import { kidLine, kidDetail, stamp } from '../shared/kid.js';
 
 const $ = (id) => document.getElementById(id);
 let api = null;
@@ -60,7 +60,7 @@ function toggleGroup(key) {
 function setOpen(key) {
   openKey = key;
   document.querySelectorAll('#settingsPanel .acc').forEach((sec) => sec.classList.toggle('open', sec.dataset.key === key));
-  if (key === 'updates' && !versionsLoaded) loadVersions();
+  if (key === 'updates' && !versionsLoaded && !$('updManual').hidden) loadVersions();
 }
 
 // ---------- Accounts ----------
@@ -134,8 +134,14 @@ export function renderChildrenUi() {
     const seen = tsMillis(d.data.lastSeen);
     text.append(
       el('div', 't1', name + model),
-      el('div', 't2', 'Seen ' + ago(seen, now) + ' · ' + batteryText(d.data.battery) + ' · ' + kidVersionText(d.data))
+      el('div', 't2', 'Seen ' + ago(seen, now) + ' · ' + batteryText(d.data.battery))
     );
+    // The exact Kavach Kid on that phone: version, Release or Beta, up to date or behind.
+    const ver = el('div', 'kid-line');
+    ver.append(...kidLineNodes(kidLine(d.data, api.newestKid ? api.newestKid() : null)));
+    text.append(ver);
+    const detail = kidDetail(d.data, stamp(tsMillis(d.data.appUpdatedAt)));
+    if (detail) text.append(el('div', 't2', detail));
     const rn = el('button', null, 'Rename');
     rn.addEventListener('click', () => { renaming = d.childId; renderChildrenUi(); });
     const rm = el('button', null, 'Remove');
@@ -178,28 +184,103 @@ async function setupStartup() {
   $('sCloseToTray').addEventListener('change', (e) => save({ closeToTray: e.target.checked }, e.target));
 }
 
-// ---------- Updates: check now, other versions ----------
+// ---------- Updates: the "Update automatically" tick box, check now, other versions ----------
+
+/** The text nodes of a Kavach Kid version line; its status ("up to date", "behind …", "Beta") is coloured. */
+export function kidLineNodes(line) {
+  if (!line) return [];
+  if (line.kind === 'beta' && line.text.endsWith('Beta')) {
+    return [document.createTextNode(line.text.slice(0, -4)), el('span', 'kid-beta', 'Beta')];
+  }
+  const nodes = [document.createTextNode(line.text)];
+  if (line.status) nodes.push(document.createTextNode(' · '), el('span', 'kid-' + line.kind, line.status));
+  return nodes;
+}
+
+function lastCheckedText(ms, now) {
+  const then = new Date(ms);
+  const today = new Date(now);
+  const sameDay = then.getFullYear() === today.getFullYear() && then.getMonth() === today.getMonth() && then.getDate() === today.getDate();
+  return sameDay ? 'today, ' + stamp(ms).split(', ')[1] : stamp(ms);
+}
 
 function setupUpdates() {
+  $('updAuto').addEventListener('change', async (e) => {
+    const box = e.target;
+    const r = await window.kavach.setSettings({ autoUpdate: box.checked }).catch((err) => ({ ok: false, error: String(err) }));
+    if (!r.ok) {
+      box.checked = !box.checked;
+      window.alert(r.error || 'Could not save the setting.');
+      return;
+    }
+    $('updCheckStatus').textContent = '';
+    if (api.refreshUpdate) api.refreshUpdate();
+  });
   $('updCheckButton').addEventListener('click', async () => {
     $('updCheckStatus').textContent = 'Checking…';
     const r = await window.kavach.checkUpdate().catch((e) => ({ error: String(e) }));
+    if (api.refreshUpdate) await api.refreshUpdate();
+    const u = api.updateInfo ? api.updateInfo() : null;
     if (r.error) $('updCheckStatus').textContent = r.error;
-    else if (r.available) {
-      $('updCheckStatus').textContent = 'Version ' + r.version + ' is available — use "Update to v' + r.version + '" at the top.';
-      $('updateButton').textContent = 'Update to v' + r.version;
-      $('updateButton').hidden = false;
-      $('accUpdatesTitle').textContent = 'Updates · ' + r.version + ' available';
-    } else $('updCheckStatus').textContent = 'You have the latest version.';
+    else if (!r.available) $('updCheckStatus').textContent = 'You have the latest version.';
+    else if (u && u.auto && !u.needsAdmin && !u.needsManual) $('updCheckStatus').textContent = 'Version ' + r.version + ' found. It installs by itself when the window is idle.';
+    else $('updCheckStatus').textContent = 'Version ' + r.version + ' is available — use "Update to v' + r.version + '" at the top.';
   });
   window.kavach.onUpdateStatus((text) => { $('versionStatus').textContent = text; });
+}
+
+/** Draws Settings → Updates from the main process's update state ([u], see updater.js state()). */
+export function renderUpdatesUi(u) {
+  if (!u) return;
+  const label = u.build && u.build.label ? u.build.label : u.current;
+  const channel = u.build && u.build.channel ? u.build.channel : 'Release';
+  $('updInstalled').textContent = 'Kavach Desktop ' + label + ' · ' + channel + (u.kind ? ' · ' + u.kind : '');
+  $('updAuto').checked = !!u.auto;
+  let kind = 'ok';
+  let title;
+  const lines = [];
+  if (!u.auto) {
+    kind = 'off';
+    title = 'Automatic updates are off';
+    lines.push('Nothing is checked or installed by itself. Update or downgrade by hand below.');
+  } else if (u.available && u.needsAdmin) {
+    kind = 'tap';
+    title = 'Kavach Desktop ' + u.available + ' is ready';
+    lines.push('Kavach Desktop is installed for all users, so Windows asks for an administrator. Use "Update to v' + u.available + '" at the top.');
+  } else if (u.available && u.needsManual) {
+    kind = 'tap';
+    title = 'Kavach Desktop ' + u.available + ' is ready';   // the note below says why it needs a click
+  } else if (u.staged) {
+    kind = 'found';
+    title = 'Kavach Desktop ' + u.staged + ' is downloaded';
+    lines.push('It installs by itself as soon as the window is idle: minimised, in the tray, or not used for 5 minutes.');
+  } else if (u.available) {
+    kind = 'found';
+    title = 'Kavach Desktop ' + u.available + ' found';
+    lines.push('It is downloading in the background.');
+  } else {
+    title = u.lastCheck ? '✓ Up to date' : 'Automatic updates are on';
+    lines.push(u.lastCheck ? 'Last checked: ' + lastCheckedText(u.lastCheck, Date.now()) + ' · next check within a day' : 'The first check runs within a minute of starting.');
+    const lu = u.lastUpdate;
+    if (lu && typeof lu.from === 'string' && typeof lu.to === 'string') lines.push('Last update: ' + lu.from + ' → ' + lu.to + ' on ' + stamp(lu.at));
+  }
+  if (u.auto && u.note) lines.push(u.note);
+  $('updBoxTitle').textContent = title;
+  $('updBoxTitle').className = 'upd-title ' + kind;
+  $('updBoxLines').textContent = lines.join('\n');
+  $('updCheckButton').textContent = u.auto ? 'Check now' : 'Check for updates';
+  $('updLocked').hidden = !u.auto;
+  $('updManual').hidden = !!u.auto;
+  const state = u.auto ? 'automatic' : (u.available ? u.available + ' available' : 'manual');
+  $('accUpdatesTitle').textContent = 'Updates · ' + state;
+  // Updating or downgrading by hand is only for the unticked box.
+  if (!u.auto && openKey === 'updates' && !versionsLoaded) loadVersions();
 }
 
 async function loadVersions() {
   versionsLoaded = true;
   $('versionStatus').textContent = 'Loading versions…';
   const r = await window.kavach.listVersions().catch((e) => ({ versions: [], error: String(e) }));
-  $('updInstalled').textContent = 'Installed: Kavach Desktop ' + (r.current || '') + (r.kind ? ' · ' + r.kind : '');
   $('versionStatus').textContent = r.error || (r.versions.length ? '' : 'No versions published yet.');
   if (r.error) versionsLoaded = false; // try again next time the group opens
   const newest = r.versions.length ? r.versions[0].version : null;
@@ -227,7 +308,6 @@ async function loadVersions() {
     return li;
   });
   $('versionList').replaceChildren(...rows);
-  if (newest && compareVersions(newest, r.current) > 0) $('accUpdatesTitle').textContent = 'Updates · ' + newest + ' available';
 }
 
 // ---------- About Us ----------

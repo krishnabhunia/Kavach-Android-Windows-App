@@ -3,12 +3,13 @@
 // Kavach Desktop — Electron main process.
 // Owns the window, the Firebase web-config file and the tile-request headers.
 
-const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, session, shell, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, session, shell, clipboard, powerMonitor } = require('electron');
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
 const { parseFirebaseConfig } = require('./shared/config.js');
 const updater = require('./updater.js');
+const { buildLabel, channelOf } = require('./shared/update.js');
 const { isAllowedExternal, releaseDateFromBuildInfo } = require('./shared/settings.js');
 
 const CONFIG_FILE = 'firebase-config.json';
@@ -53,14 +54,16 @@ function readConfig() {
 // ---------- Desktop settings (Settings → Start-up) ----------
 
 function readSettings() {
-  const defaults = { startWithWindows: false, closeToTray: true };
+  // autoUpdate: Settings → Updates → "Update automatically", ticked from the first start.
+  const defaults = { startWithWindows: false, closeToTray: true, autoUpdate: true };
   try {
     const file = path.join(app.getPath('userData'), SETTINGS_FILE);
     if (!fs.existsSync(file)) return defaults;
     const v = JSON.parse(fs.readFileSync(file, 'utf8'));
     return {
       startWithWindows: typeof v.startWithWindows === 'boolean' ? v.startWithWindows : defaults.startWithWindows,
-      closeToTray: typeof v.closeToTray === 'boolean' ? v.closeToTray : defaults.closeToTray
+      closeToTray: typeof v.closeToTray === 'boolean' ? v.closeToTray : defaults.closeToTray,
+      autoUpdate: typeof v.autoUpdate === 'boolean' ? v.autoUpdate : defaults.autoUpdate
     };
   } catch (e) {
     log('Reading settings failed', e);
@@ -72,6 +75,7 @@ function writeSettings(patch) {
   const next = { ...readSettings() };
   if (patch && typeof patch.startWithWindows === 'boolean') next.startWithWindows = patch.startWithWindows;
   if (patch && typeof patch.closeToTray === 'boolean') next.closeToTray = patch.closeToTray;
+  if (patch && typeof patch.autoUpdate === 'boolean') next.autoUpdate = patch.autoUpdate;
   try {
     const file = path.join(app.getPath('userData'), SETTINGS_FILE);
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -92,6 +96,37 @@ function applyStartup(settings) {
     app.setLoginItemSettings({ openAtLogin: settings.startWithWindows, path: exe, args: ['--hidden'] });
   } catch (e) {
     log('Start-with-Windows change failed', e);
+  }
+}
+
+// ---------- "Update automatically": one check a day, install when the window is idle ----------
+
+const AUTO_TICK_MS = 5 * 60 * 1000;
+let blurredAt = 0;   // when the window last lost the focus (0 while it has it)
+
+function windowUse() {
+  const win = mainWindow;
+  let idleSeconds = 0;
+  try { idleSeconds = powerMonitor.getSystemIdleTime(); } catch (e) { log('Idle time unavailable', e); }
+  return {
+    hidden: !win || !win.isVisible(),
+    minimized: !!win && win.isMinimized(),
+    idleSeconds,
+    unfocusedSeconds: blurredAt ? Math.floor((Date.now() - blurredAt) / 1000) : 0
+  };
+}
+
+function tellUpdateChanged() {
+  if (mainWindow && !mainWindow.webContents.isDestroyed()) mainWindow.webContents.send('update:changed');
+}
+
+async function autoUpdateTick() {
+  try {
+    const now = () => ({ auto: readSettings().autoUpdate === true, window: windowUse() });
+    const changed = await updater.autoTick({ ...now(), live: now });
+    if (changed) tellUpdateChanged();
+  } catch (e) {
+    log('Automatic update step failed', e);
   }
 }
 
@@ -130,6 +165,18 @@ function releaseDate() {
   }
 }
 
+// The exact build (build-info.json): "1.24.0" for a full release, "1.24.0-beta.412" for a pull-request build.
+function buildInfo() {
+  let info = null;
+  try {
+    info = JSON.parse(fs.readFileSync(path.join(__dirname, 'shared', 'build-info.json'), 'utf8'));
+  } catch (e) {
+    if (app.isPackaged) log('Build label unavailable', e);
+  }
+  const label = buildLabel(info, app.getVersion());
+  return { label, channel: channelOf(label) };
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1180,
@@ -165,6 +212,9 @@ function createWindow() {
     }
   });
   win.on('closed', () => { if (mainWindow === win) mainWindow = null; });
+  // "Update automatically" installs only while nobody uses the window.
+  win.on('blur', () => { blurredAt = Date.now(); });
+  win.on('focus', () => { blurredAt = 0; });
   mainWindow = win;
 
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
@@ -211,14 +261,24 @@ if (!app.requestSingleInstanceLock()) {
       clipboard.write({ text, html });
       return true;
     });
-    ipcMain.handle('update:check', () => updater.check());
+    ipcMain.handle('update:check', async () => {
+      const r = await updater.check();
+      // With the box ticked a found version goes straight to the background download.
+      if (r.available && readSettings().autoUpdate) setTimeout(autoUpdateTick, 0);
+      return r;
+    });
+    ipcMain.handle('update:state', () => ({ ...updater.state(readSettings().autoUpdate), build: buildInfo() }));
     ipcMain.handle('update:apply', (e) =>
       updater.apply((text) => { if (!e.sender.isDestroyed()) e.sender.send('update:status', String(text)); }));
     ipcMain.handle('update:versions', () => updater.listVersions());
     ipcMain.handle('update:applyVersion', (e, tag) =>
       updater.applyVersion(tag, (text) => { if (!e.sender.isDestroyed()) e.sender.send('update:status', String(text)); }));
     ipcMain.handle('settings:get', () => readSettings());
-    ipcMain.handle('settings:set', (_e, patch) => writeSettings(patch));
+    ipcMain.handle('settings:set', (_e, patch) => {
+      const r = writeSettings(patch);
+      if (patch && typeof patch.autoUpdate === 'boolean') { tellUpdateChanged(); if (patch.autoUpdate) setTimeout(autoUpdateTick, 0); }
+      return r;
+    });
     ipcMain.handle('app:about', () => ({
       version: app.getVersion(),
       releaseDate: releaseDate(),
@@ -231,7 +291,10 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('app:show', () => showWindow());
     createTray();
     applyStartup(readSettings());
+    updater.noteInstalled();
     createWindow();
+    setTimeout(autoUpdateTick, 20 * 1000);
+    setInterval(autoUpdateTick, AUTO_TICK_MS);
   });
 
   app.on('window-all-closed', () => { if (!tray || quitting) app.quit(); });

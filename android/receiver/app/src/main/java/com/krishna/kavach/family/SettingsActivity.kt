@@ -2,7 +2,13 @@ package com.krishna.kavach.family
 
 import android.content.Intent
 import android.os.Bundle
+import android.graphics.Typeface
 import android.text.InputFilter
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.widget.TextView
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.CheckBox
@@ -30,7 +36,10 @@ import com.krishna.kavach.family.data.PairingCode
 import com.krishna.kavach.ui.AboutUs
 import com.krishna.kavach.ui.Accordion
 import com.krishna.kavach.ui.Ui
+import com.krishna.kavach.update.AutoUpdate
 import com.krishna.kavach.update.UpdatePanel
+import com.krishna.kavach.update.UpdatePrefs
+import com.krishna.kavach.update.UpdateText
 import com.krishna.kavach.update.VersionsPanel
 
 /**
@@ -73,10 +82,14 @@ class SettingsActivity : AppCompatActivity() {
         buildChildren(childrenSection.body)
         buildNotifications(notif.body)
         buildSms(sms.body)
-        updates = UpdatePanel(this, upd.body, MainActivity.APP_KEY, getString(R.string.app_name))
+        updates = UpdatePanel(this, upd.body, MainActivity.APP_KEY, getString(R.string.app_name),
+            buildLabel = BuildConfig.BUILD_LABEL, waitWhileOnScreen = true,
+            onAutoChanged = { auto -> versions.setVisible(!auto, loadNow = !auto) })
         versions = VersionsPanel(this, upd.body, MainActivity.APP_KEY, getString(R.string.app_name),
             "Kavach Family: sign in again afterwards — the history is safe in the cloud.")
-        accordion.onOpen = { key -> if (key == GROUP_UPDATES) versions.load() }
+        // Updating or downgrading by hand is only for the unticked "Update automatically" box.
+        versions.setVisible(!UpdatePrefs.isAuto(this))
+        accordion.onOpen = { key -> if (key == GROUP_UPDATES && !UpdatePrefs.isAuto(this)) versions.load() }
 
         AboutUs.build(this, root, getString(R.string.app_name), BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, BuildConfig.RELEASE_DATE)
 
@@ -182,6 +195,24 @@ class SettingsActivity : AppCompatActivity() {
         renderChildren()
     }
 
+    /** "Kavach Kid 1.23.0 · Release · up to date": the status in green, "behind …" and Beta in red. */
+    private fun kidVersionLine(d: ChildDevice, newest: String?): TextView {
+        val base = FamilyText.kidVersion(d.appVersion, d.appBuild, d.appChannel)
+        val status = FamilyText.kidStatus(d.appVersion, d.appBuild, d.appChannel, newest)
+        val line = SpannableStringBuilder(base)
+        if (base.endsWith("Beta")) {
+            line.setSpan(ForegroundColorSpan(Ui.RED), base.length - 4, base.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        if (status.isNotEmpty()) {
+            line.append(" · ")
+            val from = line.length
+            line.append(status)
+            line.setSpan(ForegroundColorSpan(if (status == "up to date") Ui.GREEN else Ui.RED), from, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            line.setSpan(StyleSpan(Typeface.BOLD), from, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return Ui.text(this, line, 13f, Ui.INK)
+    }
+
     private fun renderChildren() {
         childrenSection.setTitle("Children & devices · ${devices.size}")
         childList.removeAllViews()
@@ -190,12 +221,18 @@ class SettingsActivity : AppCompatActivity() {
             return
         }
         val now = System.currentTimeMillis()
+        // A beta build of this app does not prove that its version was released.
+        val ownRelease = BuildConfig.VERSION_NAME.takeIf { AutoUpdate.channel(BuildConfig.BUILD_LABEL) == "Release" }
+        val newest = FamilyText.newestKnown(ownRelease, UpdatePrefs.latestVersion(this))
         devices.forEach { d ->
             val row = Ui.row(this).apply { setPadding(0, dp(6), 0, dp(6)) }
             row.addView(Ui.avatar(this, d.name.take(1).uppercase()))
             val text = Ui.column(this)
             text.addView(Ui.text(this, if (d.name != d.model) "${d.name} — ${d.model}" else d.name, 14f, Ui.INK, bold = true))
             text.addView(Ui.text(this, "Seen ${FamilyText.ago(d.lastSeen, now)} · ${FamilyText.battery(d.batteryLevel, d.charging)}", 12f, Ui.MUTED))
+            text.addView(kidVersionLine(d, newest))
+            FamilyText.kidDetail(d.appVersionCode, d.appBuiltOn, d.appUpdatedAt?.let { UpdateText.stamp(it) })
+                .takeIf { it.isNotEmpty() }?.let { text.addView(Ui.text(this, it, 12f, Ui.MUTED)) }
             row.addView(text, Ui.weighted())
             val more = Ui.text(this, "⋮", 22f, Ui.INK).apply { setPadding(dp(12), dp(4), dp(8), dp(4)) }
             more.setOnClickListener {

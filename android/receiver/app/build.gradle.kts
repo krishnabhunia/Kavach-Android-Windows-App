@@ -16,6 +16,10 @@ val kavachVersionCode: Int = kavachVersion.split(".").let { p ->
     p[0].toInt() * 1_000_000 + p[1].toInt() * 1_000 + (p.getOrNull(2)?.toInt() ?: 0)
 }
 
+// Set by the release workflow (its version job's "name"); anything else, or nothing, means the plain version.
+val kavachBuildLabel: String = (System.getenv("KAVACH_BUILD_LABEL") ?: "").trim()
+    .takeIf { it.startsWith(kavachVersion) && Regex("^[0-9A-Za-z.\\-]{1,40}$").matches(it) } ?: kavachVersion
+
 val kavachReleaseDate: String = LocalDate.now(ZoneId.of("Asia/Kolkata"))
     .format(DateTimeFormatter.ofPattern("dd-MMM-yyyy", Locale.ENGLISH))
 
@@ -31,6 +35,8 @@ android {
         versionName = kavachVersion
         // About Us footer: "Released on dd-MMM-yyyy" (the day the release was built).
         buildConfigField("String", "RELEASE_DATE", "\"$kavachReleaseDate\"")
+        // The exact build: "1.24.0" for a full release, "1.24.0-beta.412" for a pull-request build.
+        buildConfigField("String", "BUILD_LABEL", "\"$kavachBuildLabel\"")
     }
 
     // Release signing comes from the CI secrets (KAVACH_KEYSTORE_* environment

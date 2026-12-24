@@ -48,7 +48,7 @@
       </label>
       <span id="batteryChip" class="chip"></span>
       <span id="lastSeen" class="muted"></span>
-      <span id="kidVersion" class="muted"></span>
+      <span id="kidVersion" class="kid-ver"></span>
     </div>
     <div id="mergeStatus" class="pair muted" hidden></div>
     <div id="emptyDevices" class="muted pad" hidden>No child phone paired yet. Open ⚙ Settings → Children &amp; devices → Pair a child phone.</div>
@@ -204,10 +204,17 @@
         <button class="acc-head"><span id="accUpdatesTitle">Updates</span><span class="arrow"></span></button>
         <div class="acc-body">
           <div id="updInstalled"></div>
-          <div class="row"><button id="updCheckButton">Check for updates</button><span id="updCheckStatus" class="muted small"></span></div>
-          <div class="sub-head">Other versions</div>
-          <ul id="versionList" class="set-list"></ul>
-          <div id="versionStatus" class="muted small"></div>
+          <label class="check top"><input type="checkbox" id="updAuto" />
+            <span><b>Update automatically</b><span class="muted small block">Checks GitHub once a day and installs a new full release by itself while the window is idle. Beta versions are never installed.</span></span>
+          </label>
+          <div id="updBox" class="upd-box"><div id="updBoxTitle" class="upd-title"></div><div id="updBoxLines" class="small"></div></div>
+          <div class="row"><button id="updCheckButton">Check now</button><span id="updCheckStatus" class="muted small"></span></div>
+          <div id="updLocked" class="muted small"><b>Update or downgrade by hand · locked</b><div>Untick “Update automatically” to choose a version yourself.</div></div>
+          <div id="updManual" hidden>
+            <div class="sub-head">Other versions · update or downgrade</div>
+            <ul id="versionList" class="set-list"></ul>
+            <div id="versionStatus" class="muted small"></div>
+          </div>
         </div>
       </section>
       <section class="about">

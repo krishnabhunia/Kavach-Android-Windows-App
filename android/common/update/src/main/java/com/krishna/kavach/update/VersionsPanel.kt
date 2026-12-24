@@ -12,6 +12,8 @@ import com.krishna.kavach.ui.Ui
  * older APK to Downloads and then asks Android to uninstall this version,
  * because Android never installs an older version over a newer one.
  * [afterDowngrade] tells the user what to redo (sign in again / pair again).
+ * Hidden while "Update automatically" is ticked ([setVisible]): updating or
+ * downgrading by hand is only for the unticked box.
  */
 class VersionsPanel(
     private val activity: Activity,
@@ -20,16 +22,24 @@ class VersionsPanel(
     private val appName: String,
     private val afterDowngrade: String
 ) {
+    private val root = Ui.column(activity)
     private val list = Ui.column(activity)
     private val status = Ui.text(activity, "", 12f, Ui.MUTED)
     private var loaded = false
 
     init {
-        container.addView(Ui.text(activity, "Other versions", 14f, Ui.INK, bold = true).apply {
+        root.addView(Ui.text(activity, "Other versions · update or downgrade", 14f, Ui.INK, bold = true).apply {
             setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 4))
         })
-        container.addView(list)
-        container.addView(status)
+        root.addView(list)
+        root.addView(status)
+        container.addView(root)
+    }
+
+    /** Shows the list (and loads it the first time) or hides it. */
+    fun setVisible(visible: Boolean, loadNow: Boolean = false) {
+        root.visibility = if (visible) View.VISIBLE else View.GONE
+        if (visible && loadNow) load()
     }
 
     /** Loads the list the first time the Updates group opens. */
