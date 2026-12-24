@@ -157,6 +157,18 @@ function autoStep(s) {
   return s.canInstall ? 'install' : 'wait';
 }
 
+/**
+ * After a restart the found update is no longer in memory. When a newer full
+ * release is known from the last check and no download is waiting to bring it
+ * back, the feed is read again at once instead of a day later - otherwise an
+ * install that needs the "Update to vx.y.z" button would lose its button.
+ */
+function needsRecheck(s) {
+  if (!s || s.found) return false;
+  if (!isRelease(s.latest) || !isNewer(s.latest, s.current)) return false;
+  return !(typeof s.staged === 'string' && s.staged === s.latest);
+}
+
 /** The newest full release this app knows of: its own version or the one the last check saw. */
 function newestKnown(ownRelease, latest) {
   const own = parseVersion(ownRelease) ? ownRelease.trim() : null;
@@ -193,6 +205,6 @@ function buildLabel(info, version) {
 module.exports = {
   REPO, FEED_TAG, FEED_URL, ASSET_PREFIX, RELEASES_API, RELEASES_PAGE,
   parseVersion, compareVersions, isNewer, assetParts, pickWindowsAsset, parseReleases, tagFeedUrl,
-  DAY_MS, IDLE_SECONDS, isRelease, dueForCheck, canInstallNow, needsAdmin, autoStep, newestKnown,
+  DAY_MS, IDLE_SECONDS, isRelease, dueForCheck, canInstallNow, needsAdmin, autoStep, needsRecheck, newestKnown,
   silentInstallCommand, channelOf, buildLabel
 };

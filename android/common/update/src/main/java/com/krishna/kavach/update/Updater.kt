@@ -134,12 +134,15 @@ object Updater {
     /**
      * Blocking: downloads [update] (SHA-256 checked) and installs it with no
      * screen. Throws on any failure, so the daily job tries again later.
-     * Returns false, with nothing installed, when [waitWhileOnScreen] is set and
-     * the user opened the app while the file was downloading: installing would
-     * close the app under them, so the job tries again later.
+     * The download can take minutes, so two things are looked at again after it:
+     *  - [stillWanted] (the box is still ticked and the job was not stopped): if
+     *    not, nothing is installed and true is returned - there is nothing left to do;
+     *  - with [waitWhileOnScreen], whether the user opened the app meanwhile: then
+     *    nothing is installed and false is returned, so the job tries again later.
      */
     fun installSilentlyBlocking(
-        ctx: Context, appKey: String, appName: String, update: AppUpdate, waitWhileOnScreen: Boolean = false
+        ctx: Context, appKey: String, appName: String, update: AppUpdate, waitWhileOnScreen: Boolean = false,
+        stillWanted: () -> Boolean = { true }
     ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) throw IllegalStateException("silent install needs Android 12")
         val app = ctx.applicationContext
@@ -147,6 +150,11 @@ object Updater {
         dir.listFiles()?.forEach { it.delete() }   // keep only the APK being installed
         val file = File(dir, "${appKey}_${update.version}.apk")
         UpdateClient.download(update, file, userAgent(app, appKey))
+        if (!UpdatePrefs.isAuto(app) || !stillWanted()) {
+            Log.i(TAG, "\"Update automatically\" was unticked during the download; nothing is installed")
+            file.delete()
+            return true
+        }
         if (waitWhileOnScreen && SilentInstaller.onScreen()) {
             Log.i(TAG, "$appName was opened during the download; the install waits until it is closed")
             return false

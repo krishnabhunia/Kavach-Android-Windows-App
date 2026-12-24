@@ -19,7 +19,7 @@ const { Readable, Transform } = require('stream');
 const { pipeline } = require('stream/promises');
 const {
   FEED_URL, RELEASES_API, RELEASES_PAGE, isNewer, compareVersions, pickWindowsAsset, parseReleases, tagFeedUrl,
-  dueForCheck, canInstallNow, needsAdmin, autoStep, silentInstallCommand, isRelease
+  dueForCheck, canInstallNow, needsAdmin, autoStep, needsRecheck, silentInstallCommand, isRelease
 } = require('./shared/update.js');
 
 const STATE_FILE = 'update-state.json';
@@ -289,7 +289,10 @@ async function autoTick(env) {
   try {
     let st = readState();
     let changed = false;
-    if (dueForCheck(Date.now(), st.lastCheck)) {
+    // The staged download brings a found version back after a restart only when its address was saved with it.
+    const stagedBack = st.staged && typeof st.staged.url === 'string' ? st.staged.version : null;
+    const recheck = needsRecheck({ found: found ? found.version : null, latest: st.latest, current: app.getVersion(), staged: stagedBack });
+    if (dueForCheck(Date.now(), st.lastCheck) || recheck) {
       const r = await check();
       if (r.error) { log(r.error); return false; }   // lastCheck is not written on a failure, so the next tick tries again
       st = readState();

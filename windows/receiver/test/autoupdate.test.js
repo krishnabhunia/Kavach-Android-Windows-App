@@ -136,3 +136,16 @@ test('a silent install that this PC refuses falls back to the button and is not 
   // A new version clears it (noteInstalled).
   assert.match(updater, /staged: null, manual: null, note: null/);
 });
+
+test('after a restart a known newer release is looked up again, so the button comes back', () => {
+  const s = { found: null, latest: '1.24.0', current: '1.23.0', staged: null };
+  assert.equal(u.needsRecheck(s), true);                                   // all-users install: nothing was staged
+  assert.equal(u.needsRecheck({ ...s, staged: '1.24.0' }), false);         // the waiting download brings it back
+  assert.equal(u.needsRecheck({ ...s, staged: '1.23.5' }), true);          // an older download does not
+  assert.equal(u.needsRecheck({ ...s, found: '1.24.0' }), false);          // still in memory
+  assert.equal(u.needsRecheck({ ...s, latest: '1.23.0' }), false);         // nothing newer is known
+  assert.equal(u.needsRecheck({ ...s, latest: '1.24.0-beta.7' }), false);  // a beta never counts
+  assert.equal(u.needsRecheck({ ...s, latest: null }), false);
+  assert.equal(u.needsRecheck(null), false);
+  assert.match(read('src/updater.js'), /if \(dueForCheck\(Date\.now\(\), st\.lastCheck\) \|\| recheck\) \{/);
+});

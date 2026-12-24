@@ -32,7 +32,7 @@ class UpdateWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
                     Result.success()
                 }
                 else ->
-                    if (Updater.installSilentlyBlocking(ctx, appKey, appName, update, wait)) Result.success()
+                    if (Updater.installSilentlyBlocking(ctx, appKey, appName, update, wait) { !isStopped }) Result.success()
                     else Result.retry()   // opened during the download: not under the user's hands
             }
         } catch (e: Exception) {
