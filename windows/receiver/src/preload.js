@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('kavach', {
   copyTable: (table) => ipcRenderer.invoke('clip:writeTable', { text: String(table.text), html: String(table.html) }),
   version: () => ipcRenderer.invoke('app:version'),
   checkUpdate: () => ipcRenderer.invoke('update:check'),
+  updateState: () => ipcRenderer.invoke('update:state'),
+  onUpdateChanged: (cb) => ipcRenderer.on('update:changed', () => cb()),
   applyUpdate: () => ipcRenderer.invoke('update:apply'),
   onUpdateStatus: (cb) => ipcRenderer.on('update:status', (_e, text) => cb(String(text))),
   listVersions: () => ipcRenderer.invoke('update:versions'),

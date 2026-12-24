@@ -4,6 +4,11 @@
 // The installed app downloads the new installer and runs it; the portable app
 // downloads the new portable exe next to the current one and restarts into it.
 // Every download must match the SHA-256 listed in the feed.
+//
+// "Update automatically" (Settings → Updates, ticked by default): one check a
+// day; a newer full release is downloaded in the background and installed with
+// no wizard once nobody is using the window (autoTick). Unticked: nothing is
+// checked or installed unless the user asks. A beta is never installed by itself.
 
 const { app, net, shell } = require('electron');
 const crypto = require('crypto');
@@ -13,8 +18,11 @@ const { spawn } = require('child_process');
 const { Readable, Transform } = require('stream');
 const { pipeline } = require('stream/promises');
 const {
-  FEED_URL, RELEASES_API, RELEASES_PAGE, isNewer, compareVersions, pickWindowsAsset, parseReleases, tagFeedUrl
+  FEED_URL, RELEASES_API, RELEASES_PAGE, isNewer, compareVersions, pickWindowsAsset, parseReleases, tagFeedUrl,
+  dueForCheck, canInstallNow, needsAdmin, autoStep, silentInstallCommand, isRelease
 } = require('./shared/update.js');
+
+const STATE_FILE = 'update-state.json';
 
 const MAX_FEED_BYTES = 64 * 1024;
 // The releases list names every file of up to 100 releases, so it is far larger than one feed.
@@ -22,6 +30,62 @@ const MAX_LIST_BYTES = 4 * 1024 * 1024;
 
 let found = null;      // asset of a newer version, from the last check
 let busy = false;
+let autoBusy = false;  // one automatic step at a time
+
+function log(...args) {
+  console.error('[KavachDesktop] update:', ...args);
+}
+
+// ---------- what the updater remembers between runs ----------
+// { lastCheck, latest, seenVersion, lastUpdate: { from, to, at }, staged: { version, file, sha256 }, note }
+
+function statePath() {
+  return path.join(app.getPath('userData'), STATE_FILE);
+}
+
+function readState() {
+  try {
+    const v = JSON.parse(fs.readFileSync(statePath(), 'utf8'));
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch (e) {
+    if (e && e.code !== 'ENOENT') log('state unreadable, starting fresh', e.message);
+    return {};
+  }
+}
+
+function writeState(patch) {
+  const next = { ...readState(), ...patch };
+  try {
+    const file = statePath();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = file + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2), 'utf8');
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    log('state not saved', e.message);
+  }
+  return next;
+}
+
+/** Call at start: a version different from the one seen last time is remembered as the last update. */
+function noteInstalled() {
+  const current = app.getVersion();
+  const st = readState();
+  if (st.seenVersion === current) return;
+  const patch = { seenVersion: current, staged: null, note: null };
+  if (typeof st.seenVersion === 'string') patch.lastUpdate = { from: st.seenVersion, to: current, at: Date.now() };
+  removeStaged(st.staged);
+  writeState(patch);
+}
+
+function removeStaged(staged) {
+  if (!staged || typeof staged.file !== 'string' || isPortable()) return;   // a portable exe is the app itself
+  try { fs.rmSync(staged.file, { force: true }); } catch (e) { log('old download not removed', e.message); }
+}
+
+function isAdminInstall() {
+  return app.isPackaged && !isPortable() && needsAdmin(process.execPath, process.env);
+}
 
 function isPortable() {
   return !!process.env.PORTABLE_EXECUTABLE_DIR;
@@ -50,6 +114,7 @@ async function check() {
     if (text.length > MAX_FEED_BYTES) return { current, available: false, error: 'Update feed is too large.' };
     const asset = pickWindowsAsset(JSON.parse(text), isPortable());
     found = asset && isNewer(asset.version, current) ? asset : null;
+    writeState({ lastCheck: Date.now(), latest: asset ? asset.version : (readState().latest || null) });
     return { current, available: !!found, version: found ? found.version : null };
   } catch (e) {
     return { current, available: false, error: 'Update check failed: ' + (e && e.message ? e.message : String(e)) };
@@ -115,7 +180,7 @@ async function applyVersion(tag, status) {
 /** Downloads and starts the update; [status] gets progress text. Resolves { ok, error }. */
 async function apply(status) {
   if (busy) return { ok: false, error: 'An update is already running.' };
-  if (!found) return { ok: false, error: 'No update found. Check again.' };
+  if (!found || !found.url) return { ok: false, error: 'No update found. Check again.' };
   return install(found, status);
 }
 
@@ -158,4 +223,118 @@ async function install(asset, status) {
   }
 }
 
-module.exports = { check, apply, listVersions, applyVersion, isPortable };
+// ---------- "Update automatically" ----------
+
+function sha256File(file) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    fs.createReadStream(file).on('error', reject).on('data', (c) => hash.update(c)).on('end', () => resolve(hash.digest('hex')));
+  });
+}
+
+/** Where a background download waits: beside the portable exe, or in the app's own data folder. */
+function stageDir() {
+  return isPortable() ? process.env.PORTABLE_EXECUTABLE_DIR : path.join(app.getPath('userData'), 'updates');
+}
+
+async function stage(asset) {
+  const dir = stageDir();
+  fs.mkdirSync(dir, { recursive: true });
+  const dest = path.join(dir, asset.name);
+  const part = dest + '.part';
+  await download(asset, part, () => {});
+  fs.renameSync(part, dest);
+  writeState({ staged: { version: asset.version, file: dest, sha256: asset.sha256 }, note: null });
+}
+
+/** Installs the staged download with no wizard and brings the app back. Resolves false when it could not start. */
+async function installStaged(staged, hidden) {
+  if (!staged || !fs.existsSync(staged.file) || (await sha256File(staged.file)) !== staged.sha256) {
+    log('the downloaded update is missing or changed; it is downloaded again');
+    found = null;
+    writeState({ staged: null, lastCheck: 0 });   // the next tick checks again and downloads afresh
+    return false;
+  }
+  if (isPortable()) {
+    app.relaunch({ execPath: staged.file, args: hidden ? ['--hidden'] : [] });
+    app.exit(0);
+    return true;
+  }
+  const command = silentInstallCommand(staged.file, process.execPath, hidden);
+  if (!command) {
+    writeState({ note: 'This PC\'s folder names do not allow a silent install. Use "Update to v' + staged.version + '".' });
+    return false;
+  }
+  await new Promise((resolve, reject) => {
+    // cmd waits for this app to close, runs the Setup silently, then starts the app again.
+    const child = spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', '"' + command + '"'],
+      { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true });
+    child.once('error', reject);
+    child.once('spawn', () => { child.unref(); resolve(); });
+  });
+  setTimeout(() => app.exit(0), 300);
+  return true;
+}
+
+/**
+ * One step of "Update automatically"; main calls it every few minutes.
+ * [env]: { auto, window: { hidden, minimized, idleSeconds, unfocusedSeconds } }.
+ * Resolves true when something the page shows has changed.
+ */
+async function autoTick(env) {
+  if (autoBusy || busy || !app.isPackaged || !env || !env.auto) return false;
+  autoBusy = true;
+  try {
+    let st = readState();
+    let changed = false;
+    if (dueForCheck(Date.now(), st.lastCheck)) {
+      const r = await check();
+      if (r.error) { log(r.error); return false; }   // lastCheck is not written on a failure, so the next tick tries again
+      st = readState();
+      changed = true;
+    } else if (!found && st.staged && isRelease(st.staged.version) && isNewer(st.staged.version, app.getVersion())) {
+      found = { version: st.staged.version };   // after a restart: the download is still waiting to be installed
+    }
+    const version = found ? found.version : null;
+    const step = autoStep({
+      auto: true, found: version, current: app.getVersion(), admin: isAdminInstall(),
+      staged: st.staged ? st.staged.version : null, canInstall: canInstallNow(env.window)
+    });
+    if (step === 'download' && found && found.url) {
+      await stage(found);
+      return true;
+    }
+    if (step === 'install') {
+      const started = await installStaged(st.staged, !!(env.window && env.window.hidden));
+      return started || changed;
+    }
+    return changed;
+  } catch (e) {
+    log('automatic update failed; it is tried again later', e && e.message ? e.message : e);
+    writeState({ note: 'Automatic update failed: ' + (e && e.message ? e.message : String(e)) });
+    return true;
+  } finally {
+    autoBusy = false;
+  }
+}
+
+/** Everything Settings → Updates and the top bar show. */
+function state(auto) {
+  const st = readState();
+  const current = app.getVersion();
+  const stagedOk = st.staged && isNewer(st.staged.version, current) ? st.staged.version : null;
+  return {
+    auto: !!auto,
+    current,
+    kind: isPortable() ? 'Portable' : (app.isPackaged ? 'Installer' : 'Development build'),
+    lastCheck: typeof st.lastCheck === 'number' ? st.lastCheck : 0,
+    latest: typeof st.latest === 'string' ? st.latest : null,
+    lastUpdate: st.lastUpdate && typeof st.lastUpdate === 'object' ? st.lastUpdate : null,
+    available: found ? found.version : null,
+    staged: stagedOk,
+    needsAdmin: isAdminInstall(),
+    note: typeof st.note === 'string' ? st.note : null
+  };
+}
+
+module.exports = { check, apply, listVersions, applyVersion, isPortable, noteInstalled, autoTick, state };

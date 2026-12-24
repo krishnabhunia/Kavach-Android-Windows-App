@@ -103,7 +103,96 @@ function tagFeedUrl(tag) {
   return ASSET_PREFIX + encodeURIComponent(tag) + '/latest.json';
 }
 
+// ---------- "Update automatically" (Settings → Updates) ----------
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** The window counts as idle after this long without use. */
+const IDLE_SECONDS = 5 * 60;
+
+/** true for x.y or x.y.z only: a version with any suffix (1.24.0-beta.7) is never installed by itself. */
+function isRelease(v) {
+  return typeof v === 'string' && /^\d+\.\d+(\.\d+)?$/.test(v.trim());
+}
+
+/** One check a day: due when there was none, the last is a day old, or the clock went backwards. */
+function dueForCheck(now, lastCheck) {
+  if (typeof lastCheck !== 'number' || !(lastCheck > 0) || lastCheck > now) return true;
+  return now - lastCheck >= DAY_MS;
+}
+
+/**
+ * Installing closes the app for a moment, so it waits until nobody is using
+ * it: the window is hidden (tray) or minimised, or the PC or the window has
+ * not been used for five minutes.
+ */
+function canInstallNow(w) {
+  if (!w) return false;
+  return !!w.hidden || !!w.minimized || Number(w.idleSeconds) >= IDLE_SECONDS || Number(w.unfocusedSeconds) >= IDLE_SECONDS;
+}
+
+/**
+ * An app installed for all users sits under Program Files; its installer
+ * needs an administrator, which cannot be given without a prompt. Such an
+ * install keeps the "Update to vx.y.z" button instead.
+ */
+function needsAdmin(execPath, env) {
+  const p = String(execPath || '').toLowerCase();
+  const e = env || {};
+  const roots = [e.ProgramFiles, e['ProgramFiles(x86)'], e.ProgramW6432]
+    .filter((r) => typeof r === 'string' && r.trim())
+    .map((r) => r.trim().toLowerCase().replace(/[\\/]+$/, '') + '\\');
+  return roots.some((r) => p.startsWith(r));
+}
+
+/**
+ * What "Update automatically" does next:
+ * 'nothing' | 'button' (needs an administrator: show the button) |
+ * 'download' | 'wait' (downloaded, the window is in use) | 'install'.
+ */
+function autoStep(s) {
+  if (!s || !s.auto) return 'nothing';
+  if (!isRelease(s.found) || !isNewer(s.found, s.current)) return 'nothing';
+  if (s.admin) return 'button';
+  if (s.staged !== s.found) return 'download';
+  return s.canInstall ? 'install' : 'wait';
+}
+
+/** The newest full release this app knows of: its own version or the one the last check saw. */
+function newestKnown(ownRelease, latest) {
+  const own = parseVersion(ownRelease) ? ownRelease.trim() : null;
+  const seen = parseVersion(latest) ? latest.trim() : null;
+  if (!own) return seen;
+  if (!seen) return own;
+  return compareVersions(seen, own) > 0 ? seen : own;
+}
+
+/**
+ * The line for "cmd.exe /d /s /c": wait two seconds for this app to close,
+ * run the Setup without its wizard, then start the app again. null when a
+ * path cannot be quoted safely (a double quote, a percent sign or a line
+ * break), in which case the caller falls back to the button.
+ */
+function silentInstallCommand(setupPath, exePath, hidden) {
+  const bad = /["%\r\n]/;
+  if (typeof setupPath !== 'string' || typeof exePath !== 'string' || !setupPath || !exePath) return null;
+  if (bad.test(setupPath) || bad.test(exePath)) return null;
+  return 'ping -n 3 127.0.0.1 >nul & "' + setupPath + '" --updated /S & start "" "' + exePath + '"' + (hidden ? ' --hidden' : '');
+}
+
+/** "Release", or "Beta" for a build label such as 1.24.0-beta.412. */
+function channelOf(label) {
+  return typeof label === 'string' && /-beta/i.test(label) ? 'Beta' : 'Release';
+}
+
+/** The build label from build-info.json, when it is plain and belongs to [version]; else [version]. */
+function buildLabel(info, version) {
+  const l = info && typeof info.label === 'string' ? info.label.trim() : '';
+  return /^[0-9A-Za-z.\-]{1,40}$/.test(l) && typeof version === 'string' && l.startsWith(version) ? l : version;
+}
+
 module.exports = {
   REPO, FEED_TAG, FEED_URL, ASSET_PREFIX, RELEASES_API, RELEASES_PAGE,
-  parseVersion, compareVersions, isNewer, assetParts, pickWindowsAsset, parseReleases, tagFeedUrl
+  parseVersion, compareVersions, isNewer, assetParts, pickWindowsAsset, parseReleases, tagFeedUrl,
+  DAY_MS, IDLE_SECONDS, isRelease, dueForCheck, canInstallNow, needsAdmin, autoStep, newestKnown,
+  silentInstallCommand, channelOf, buildLabel
 };
