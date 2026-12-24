@@ -11,7 +11,8 @@ const u = require('../src/shared/update.js');
 const m = require('../src/shared/mac.js');
 const feedCheck = require('../../../scripts/check_update_feed.js');
 
-const read = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+// A Windows checkout has CRLF line ends; the checks below are written for LF.
+const read = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8').replace(/\r\n/g, '\n');
 const sha = 'a'.repeat(64);
 const feed = (over = {}) => ({
   version: '1.25.0',
