@@ -1,6 +1,26 @@
 # Kavach Desktop for Windows
 
-## Next version (1.23.0, not released yet)
+## Next version (1.24.0, not released yet)
+
+### New
+
+- **Update automatically** (Settings › Updates), ticked by default: one check of GitHub a day; a newer full release is downloaded in the background and installed with no wizard while the window is in the tray, minimised or unused for 5 minutes. A beta is never installed. Unticked: nothing happens by itself; Check for updates, **Update to vx.y.z** and Other versions work by hand. An install for all users keeps the button.
+- The child's exact Kavach Kid version in the toolbar and in Children & devices, with build, built date and "updated itself on".
+
+These two were built for 1.23.0, but the 1.23.0 release was published before they were merged, so 1.24.0 is the first release that has them.
+
+### Changed
+
+- Kavach Desktop shows its own version in two places only: the window title and Settings › Updates. A test (pull-request) build shows its full name in both, for example "Kavach Desktop 1.24.0-beta.95".
+- The version beside the name in the main window is removed.
+- Settings › About Us no longer shows the version; "Released on" stays, and the feedback mail still names the exact build.
+- The Kavach Kid version shows only the version, with the beta name for a beta: "Kavach Kid 1.24.0" or "Kavach Kid 1.25.0-beta.412". It is red and bold when it is not the latest, and the default colour otherwise. The words "· Release", "up to date" and "behind" are gone; pointing at a red version names the newest release.
+
+### Fixed
+
+- The beta tag was shown in Settings › Updates only; every other place showed the bare number (#88).
+
+## 1.23.0
 
 ### New
 

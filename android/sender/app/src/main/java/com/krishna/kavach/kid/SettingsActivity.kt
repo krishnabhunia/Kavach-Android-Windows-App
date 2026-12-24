@@ -28,6 +28,7 @@ import com.krishna.kavach.ui.AboutUs
 import com.krishna.kavach.ui.Accordion
 import com.krishna.kavach.ui.Ui
 import com.krishna.kavach.update.UpdatePanel
+import com.krishna.kavach.update.AutoUpdate
 import com.krishna.kavach.update.UpdatePrefs
 import com.krishna.kavach.update.VersionsPanel
 
@@ -78,7 +79,10 @@ class SettingsActivity : AppCompatActivity() {
         versions.setVisible(!UpdatePrefs.isAuto(this))
         accordion.onOpen = { key -> if (key == GROUP_UPDATES && !UpdatePrefs.isAuto(this)) versions.load() }
 
-        AboutUs.build(this, root, getString(R.string.app_name), BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, BuildConfig.RELEASE_DATE)
+        AboutUs.build(
+            this, root, getString(R.string.app_name),
+            AutoUpdate.shownVersion(BuildConfig.VERSION_NAME, BuildConfig.BUILD_LABEL), BuildConfig.VERSION_CODE, BuildConfig.RELEASE_DATE
+        )
 
         accordion.open(savedInstanceState?.getString(KEY_OPEN) ?: intent.getStringExtra(EXTRA_OPEN))
     }

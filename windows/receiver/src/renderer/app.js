@@ -356,10 +356,6 @@ function showUpdateStatus(text) {
 // ---------- start-up ----------
 
 async function start() {
-  try {
-    $('version').textContent = await window.kavach.version();
-  } catch (e) { log('version', e); }
-
   wireUi();
   setupUpdates();
 

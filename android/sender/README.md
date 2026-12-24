@@ -39,7 +39,7 @@ parent's code; unpairing is done from the parent app), **Updates** (incl. other 
 seconds; otherwise the 15-minute job or opening the app). When the parent removes the phone,
 Kavach Kid stops uploading and shows "Not paired".
 
-## Updates (1.10.0, automatic since 1.23.0)
+## Updates (1.10.0, automatic since 1.24.0)
 
 Settings has an **Updates** section with a tick box **Update automatically**, ticked from the
 first start. Ticked: Kavach Kid checks this repo's release feed once a day and installs a newer
@@ -51,10 +51,14 @@ never installed. Where Android will not install silently, Settings shows "x.y.z 
 The APK always comes from this repo's own GitHub Releases, is SHA-256 checked, and Android
 refuses one signed with another key. Details and the device checklist: `docs/RELEASE.md`.
 
-## The exact version, for the parent (1.23.0)
+## The exact version, for the parent (1.24.0)
 
 Kavach Kid writes its exact build to its device record with every heartbeat, and at once after
 an update: `appVersion`, `appVersionCode`, `appBuild`, `appChannel`, `appBuiltOn`, `appUpdatedAt`
 (`docs/DATA_MODEL.md`). Kavach Desktop and Kavach Family show it as
-"Kavach Kid 1.23.0 · Release · up to date".
+"Kavach Kid 1.24.0" (a beta with its own name, "Kavach Kid 1.25.0-beta.412"), in red when it is not the latest.
+
+Kavach Kid shows its own version in two places only: the main screen and Settings › Updates. On a
+test (pull-request) build both show the full name, "1.24.0-beta.95". About Us shows no version
+since 1.24.0; the feedback mail still names the exact build.
 

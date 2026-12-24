@@ -104,7 +104,8 @@ object AboutUs {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(0, Ui.dp(c, 8), 0, Ui.dp(c, 12))
         }
-        foot.addView(Ui.text(c, "$appName · $version", 12f, Ui.MUTED))
+        // VB1 (1.24.0): the version is no longer shown here; Settings > Updates is the place for it.
+        // [version] still goes into the feedback mail, so a report names the exact build.
         if (releaseDate.isNotBlank()) foot.addView(Ui.text(c, "Released on $releaseDate", 12f, Ui.MUTED))
         box.addView(foot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         container.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {

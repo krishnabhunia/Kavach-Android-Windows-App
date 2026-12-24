@@ -4,10 +4,15 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
@@ -38,6 +43,9 @@ import com.krishna.kavach.family.ui.CallAdapter
 import com.krishna.kavach.family.ui.ConvoRow
 import com.krishna.kavach.family.ui.SmsAdapter
 import com.krishna.kavach.family.ui.ThreadAdapter
+import com.krishna.kavach.ui.Ui
+import com.krishna.kavach.update.AutoUpdate
+import com.krishna.kavach.update.UpdatePrefs
 import com.krishna.kavach.update.Updater
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
@@ -400,12 +408,31 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderDeviceInfo() {
         val d = devices.firstOrNull { it.childId == selectedChildId }
-        binding.deviceInfo.text = if (d == null) "" else
+        if (d == null) {
+            binding.deviceInfo.text = ""
+            return
+        }
+        val line = SpannableStringBuilder(
             listOf(
                 FamilyText.battery(d.batteryLevel, d.charging),
-                FamilyText.ago(d.lastSeen, System.currentTimeMillis()),
-                FamilyText.kidShort(d.appVersion)
+                FamilyText.ago(d.lastSeen, System.currentTimeMillis())
             ).filter { it.isNotEmpty() }.joinToString(" · ")
+        )
+        // The Kid's version, with its beta name; red and bold when it is not the latest (as in Settings).
+        val kid = FamilyText.kidShort(d.appVersion, d.appBuild, d.appChannel)
+        if (kid.isNotEmpty()) {
+            if (line.isNotEmpty()) line.append(" · ")
+            val from = line.length
+            line.append(kid)
+            // A beta build of this app does not prove that its version was released.
+            val ownRelease = BuildConfig.VERSION_NAME.takeIf { AutoUpdate.channel(BuildConfig.BUILD_LABEL) == "Release" }
+            val newest = FamilyText.newestKnown(ownRelease, UpdatePrefs.latestVersion(this))
+            if (FamilyText.kidBehind(d.appVersion, d.appBuild, d.appChannel, newest)) {
+                line.setSpan(ForegroundColorSpan(Ui.RED), from, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                line.setSpan(StyleSpan(Typeface.BOLD), from, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        binding.deviceInfo.text = line
     }
 
     // --- Duplicate pairing merge ---

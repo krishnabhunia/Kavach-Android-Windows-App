@@ -47,21 +47,30 @@ object FamilyText {
     fun kidIsBeta(appBuild: String?, appChannel: String?): Boolean =
         appChannel == "beta" || appBuild?.contains("-beta", ignoreCase = true) == true
 
-    /** "Kavach Kid 1.23.0 · Release", "Kavach Kid 1.24.0-beta.412 · Beta", or the wording for an old Kid. */
-    fun kidVersion(appVersion: String?, appBuild: String?, appChannel: String?): String {
+    /** The Kid's version as shown: "1.23.0", "1.24.0-beta.412" for a beta, or null for an old Kid. */
+    private fun kidShown(appVersion: String?, appBuild: String?, appChannel: String?): String? {
         val v = appVersion?.trim().orEmpty()
-        if (Versions.parse(v) == null) return "Kavach Kid older than $KID_REPORTS_FROM"
-        val beta = kidIsBeta(appBuild, appChannel)
-        val shown = if (beta) cleanBuild(v, appBuild) ?: v else v
-        return "Kavach Kid $shown · " + if (beta) "Beta" else "Release"
+        if (Versions.parse(v) == null) return null
+        return if (kidIsBeta(appBuild, appChannel)) cleanBuild(v, appBuild) ?: v else v
     }
 
-    /** "up to date", "behind 1.24.0", or "" when it cannot be said (old Kid, a beta, nothing to compare with). */
-    fun kidStatus(appVersion: String?, appBuild: String?, appChannel: String?, newest: String?): String {
+    /** "Kavach Kid 1.23.0", "Kavach Kid 1.24.0-beta.412", or the wording for an old Kid. Only the version (VB1, 1.24.0). */
+    fun kidVersion(appVersion: String?, appBuild: String?, appChannel: String?): String =
+        kidShown(appVersion, appBuild, appChannel)?.let { "Kavach Kid $it" } ?: "Kavach Kid older than $KID_REPORTS_FROM"
+
+    /**
+     * True when this Kid is not the latest, which is drawn in red: older than [newest], the newest
+     * full release this app knows of. A beta counts as older than the full release of the same
+     * number, and a Kid too old to report a version is always behind. With no [newest] known,
+     * only that old Kid is behind.
+     */
+    fun kidBehind(appVersion: String?, appBuild: String?, appChannel: String?, newest: String?): Boolean {
         val v = appVersion?.trim()
+        if (Versions.parse(v) == null) return true
         val n = newest?.trim()
-        if (Versions.parse(v) == null || Versions.parse(n) == null || kidIsBeta(appBuild, appChannel)) return ""
-        return if (Versions.compare(v, n) >= 0) "up to date" else "behind $n"
+        if (Versions.parse(n) == null) return false
+        val c = Versions.compare(v, n)
+        return if (kidIsBeta(appBuild, appChannel)) c <= 0 else c < 0
     }
 
     /** The newest full release this app knows of: its own version or the one the update check saw, whichever is newer. */
@@ -75,18 +84,20 @@ object FamilyText {
         }
     }
 
-    /** "Build 1023000 · built 24-Dec-2026 · updated itself on 24-Dec-2026, 03:12" - only the parts the Kid sent. */
-    fun kidDetail(versionCode: Long?, builtOn: String?, updatedOn: String?): String = listOfNotNull(
+    /**
+     * "Build 1023000 · built 24-Dec-2026 · updated itself on 24-Dec-2026, 03:12" - only the parts the Kid sent.
+     * [newestIfBehind]: for a Kid that is behind, the newest full release, named at the end.
+     */
+    fun kidDetail(versionCode: Long?, builtOn: String?, updatedOn: String?, newestIfBehind: String? = null): String = listOfNotNull(
         versionCode?.takeIf { it > 0 }?.let { "Build $it" },
         builtOn?.trim()?.takeIf { it.isNotEmpty() && it.length <= 20 }?.let { "built $it" },
-        updatedOn?.takeIf { it.isNotEmpty() }?.let { "updated itself on $it" }
+        updatedOn?.takeIf { it.isNotEmpty() }?.let { "updated itself on $it" },
+        newestIfBehind?.trim()?.takeIf { Versions.parse(it) != null }?.let { "newest release is $it" }
     ).joinToString(" · ")
 
-    /** Short form for the home screen: "Kid 1.23.0", or "" for an old Kid. */
-    fun kidShort(appVersion: String?): String {
-        val v = appVersion?.trim().orEmpty()
-        return if (Versions.parse(v) == null) "" else "Kid $v"
-    }
+    /** Short form for the home screen: "Kid 1.23.0", "Kid 1.24.0-beta.412" for a beta, or "" for an old Kid. */
+    fun kidShort(appVersion: String?, appBuild: String? = null, appChannel: String? = null): String =
+        kidShown(appVersion, appBuild, appChannel)?.let { "Kid $it" }.orEmpty()
 
     fun locateStatus(status: String, reason: String?): String = when (status) {
         "done" -> "Location received."
