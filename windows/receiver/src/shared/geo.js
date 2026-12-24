@@ -6,6 +6,7 @@
  *   pathMeters(points)    - total length along an ordered list of points.
  *   formatDistance(m)     - "420 m" under 1 km, else "3.1 km".
  *   splitJourneys(points) - cuts an ordered list into journeys at long time gaps.
+ *   arcPoints(a, b)       - a gentle curve from a to b, for the Locate now jump.
  */
 
 // Two fixes more than this far apart in time belong to different journeys: the
@@ -61,4 +62,33 @@ function splitJourneys(points, maxGapMs) {
   return journeys;
 }
 
-module.exports = { JOURNEY_GAP_MS, haversineMeters, pathMeters, formatDistance, splitJourneys };
+/**
+ * Points along a gentle arc from a to b (both {lat,lng}), bent sideways by
+ * [bend] x the straight distance, for the Locate now jump. The bend makes the
+ * jump read as "as the crow flies", not as a road the phone followed.
+ * Works in a local flat frame (longitude scaled by cos(latitude)), which is
+ * exact enough for the few kilometres a jump usually spans. Returns [] for bad
+ * input and [a, b] when the two points are the same.
+ */
+function arcPoints(a, b, steps, bend) {
+  const ok = (p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng);
+  if (!ok(a) || !ok(b)) return [];
+  const n = Number.isInteger(steps) && steps >= 2 ? steps : 24;
+  const k = Number.isFinite(bend) ? bend : 0.22;
+  const kx = Math.cos(toRad((a.lat + b.lat) / 2)) || 1e-9;
+  const ax = a.lng * kx, ay = a.lat, bx = b.lng * kx, by = b.lat;
+  const dx = bx - ax, dy = by - ay;
+  if (dx === 0 && dy === 0) return [{ lat: a.lat, lng: a.lng }, { lat: b.lat, lng: b.lng }];
+  // Control point: the midpoint pushed sideways (to the left of a -> b).
+  const cx = (ax + bx) / 2 - dy * k, cy = (ay + by) / 2 + dx * k;
+  const out = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, u = 1 - t;
+    const x = u * u * ax + 2 * u * t * cx + t * t * bx;
+    const y = u * u * ay + 2 * u * t * cy + t * t * by;
+    out.push({ lat: y, lng: x / kx });
+  }
+  return out;
+}
+
+module.exports = { JOURNEY_GAP_MS, haversineMeters, pathMeters, formatDistance, splitJourneys, arcPoints };

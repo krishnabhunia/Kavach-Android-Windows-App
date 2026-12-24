@@ -24,6 +24,7 @@ Parent app for Windows. Part of the **first release** together with Kavach Kid
 | 11 | **Contact names (1.17.0):** Kavach Kid uploads the child's phone contacts (normalised number → name) to `devices/{childId}/contacts/book`; the parent apps show the name beside the number in Calls (a new **Contact Name** column) and SMS (thread list, conversation header, All messages), or `–` when there's no match. Needs the Contacts permission on the child's phone. Your own Google contacts are a later fallback (with Google sign-in). | `devices/{childId}/contacts/book` |
 | 10 | **Day groups + search (1.16.0):** Calls and both SMS views (Conversations, All messages) group entries into collapsible day sections — Today, Yesterday, This week, Previous week, This month, Older (Today open by default, each with a count, SrNo. restarts per group). A search box filters the current view by number / contact / message text. | `calls`, `sms` |
 | 12 | **Calls (1.22.0)** offers one-click filters, adjustable widths for all six columns and a count on **Copy table**. | Existing call history and local width settings |
+| 13 | **Map lines (1.23.0):** live tracking joins every point of its session (Start → Stop, solid blue); Locate now draws one dashed arc from the last ping to the new fix and replaces it on the next Locate now; older fixes are grey dots. | `devices/{childId}/locations` (`cmdId`, `track`) |
 | 9 | **Copy codes (1.15.0, was Copy OTP in 1.14.0):** every code-like token in an SMS — OTP, reference, application or registration number, digits or alphanumeric (e.g. `965365`, `TYUD6365`) — gets its own 📋 button in both the Conversations and All views; a single message can show several. Clicking copies **just that code** and shows a "Copied" toast. A "code" is a letters/digits token, 4–10 chars, with ≥1 digit; amounts, dates, times and long phone/tracking numbers are skipped. Detection and copy are entirely on the PC. | `devices/{childId}/sms` |
 
 ## Live tracking (1.19.0) and what 1.20.0 fixed
@@ -49,6 +50,37 @@ Parent app for Windows. Part of the **first release** together with Kavach Kid
 | 5 | Start tracking with an old Kid on the phone | After 1 minute: hint to update Kavach Kid |
 | 6 | Rules published, press Stop tracking | "Stop sent · waiting for the phone", no red message |
 | 7 | Location tab with an old far-away fix | No dashed line to it; "path" is the local journey only |
+
+## Location map lines (1.23.0)
+
+[KL-r1](../../docs/designs/KL-r1.html), approved with the recommended defaults Q1–Q6 (issue #81).
+
+| SrNo. | Mode | What the map joins | Distance line |
+|---|---|---|---|
+| 1 | Live tracking (running) | Every point of this session, oldest → newest: solid blue line, a dot per fix (up to 300), green **S** at the start, red pulsing latest pin | `📍 43 m from the previous point · path 2.4 km since …` |
+| 2 | Tracking stopped / time up | The same trail, faded, with a red ■ at the last point. Stays until the next Locate now, Start tracking or a child switch | `🧭 Trip 3.1 km · 10:05 → 10:42 (37 min)` |
+| 3 | Locate now | One dashed red arc with an arrow, last ping → new fix, labelled "distance · gap". Pressing Locate now again replaces it | `📍 2.2 km from the last ping (10:42) · 47 min apart` |
+| 4 | Locate now during tracking | One more point on the trail; no separate arc | as in 1 |
+| 5 | New fix within the last ping's accuracy circle | No line | `📍 Same place as 10:42 (within 20 m)` |
+| 6 | First location ever | Pin only | `📍 First location for this phone` |
+| 7 | Anything older | Grey dots, never joined | — |
+
+- The trail is read by its own query (`locations` where `cmdId` = the session, up to 2000 points), so an 8 h or 24 h session is drawn whole. Equality only, so no new Firestore index and no rules change. If that query fails, the trail falls back to the latest 20 fixes and the failure is logged.
+- Gaps longer than 6 hours inside a session still break the line.
+- Logic: `src/shared/mapmodel.js` (tested in `test/mapmodel.test.js`); arc shape: `arcPoints` in `src/shared/geo.js`; Leaflet drawing: `src/renderer/mapdraw.js`.
+
+### Device checklist (only a real PC + phone can prove these)
+
+| SrNo. | Check | Expected |
+|---|---|---|
+| 1 | Start tracking for 15 min and walk | Blue line grows from **S** to the red pin about once a minute; readout shows step and path |
+| 2 | Press Stop tracking | Trail fades, red ■ at the last point, readout `🧭 Trip …` |
+| 3 | Press Locate now | Trail gone; one dashed arc from the last tracked point to the new pin with "distance · gap" |
+| 4 | Move, press Locate now again | Earlier arc gone; arc from the previous pin to the new one |
+| 5 | Press Locate now twice without moving | No line; readout "Same place as …" |
+| 6 | Start an 8 h track, restart Kavach Desktop after 30 min | Whole trail back, more than 20 points |
+| 7 | Press Locate now while tracking runs | The fix joins the trail, no arc |
+| 8 | Switch to another child and back after a finished track | No trail, pins only; the next Locate now draws an arc |
 
 ## Calls on Windows (1.22.0)
 
