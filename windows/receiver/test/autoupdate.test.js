@@ -121,3 +121,18 @@ test('Settings → Updates has the tick box, and the by-hand list is hidden unti
   assert.match(settings, /\$\('updLocked'\)\.hidden = !u\.auto;/);
   assert.match(read('src/main.js'), /autoUpdate: true \};/);   // ticked from the first start
 });
+
+test('a silent install that this PC refuses falls back to the button and is not tried again', () => {
+  const updater = read('src/updater.js');
+  // The refusal is remembered for that version ...
+  assert.match(updater, /writeState\(\{ manual: staged\.version, note: /);
+  // ... which turns the step into 'button', so the install is not retried every few minutes ...
+  assert.match(updater, /admin: isAdminInstall\(\) \|\| \(!!version && st\.manual === version\)/);
+  const s = { auto: true, found: '1.24.0', current: '1.23.0', staged: '1.24.0', canInstall: true };
+  assert.equal(u.autoStep({ ...s, admin: true }), 'button');
+  // ... and the page shows "Update to vx.y.z" while the box stays ticked.
+  assert.match(updater, /needsManual: !!found && typeof st\.manual === 'string' && st\.manual === found\.version/);
+  assert.match(read('src/renderer/app.js'), /const byHand = !updateInfo\.auto \|\| updateInfo\.needsAdmin \|\| updateInfo\.needsManual;/);
+  // A new version clears it (noteInstalled).
+  assert.match(updater, /staged: null, manual: null, note: null/);
+});

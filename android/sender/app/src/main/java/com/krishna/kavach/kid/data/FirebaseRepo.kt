@@ -72,21 +72,26 @@ class FirebaseRepo {
      * compare; appBuild also names a beta ("1.24.0-beta.412"), which carries the
      * same x.y.z as the release it leads to.
      */
-    private fun versionFields(): Map<String, Any> = mapOf(
-        "appVersion" to BuildConfig.VERSION_NAME,
-        "appVersionCode" to BuildConfig.VERSION_CODE,
-        "appBuild" to BuildConfig.BUILD_LABEL,
-        "appChannel" to (if (AutoUpdate.channel(BuildConfig.BUILD_LABEL) == "Beta") "beta" else "release"),
-        "appBuiltOn" to BuildConfig.RELEASE_DATE
-    )
+    private fun versionFields(updatedAt: Long? = null): Map<String, Any> {
+        val fields = mutableMapOf<String, Any>(
+            "appVersion" to BuildConfig.VERSION_NAME,
+            "appVersionCode" to BuildConfig.VERSION_CODE,
+            "appBuild" to BuildConfig.BUILD_LABEL,
+            "appChannel" to (if (AutoUpdate.channel(BuildConfig.BUILD_LABEL) == "Beta") "beta" else "release"),
+            "appBuiltOn" to BuildConfig.RELEASE_DATE
+        )
+        // When this phone changed to this version; repeated with every heartbeat so it cannot be lost.
+        if (updatedAt != null && updatedAt > 0) fields["appUpdatedAt"] = Timestamp(Date(updatedAt))
+        return fields
+    }
 
     /** Right after an update: the new build at once, with when this phone changed to it. */
-    fun reportVersion(uid: String, updatedAt: Long?) {
-        val data = versionFields().toMutableMap()
+    fun reportVersion(uid: String, updatedAt: Long?, onDone: (Boolean) -> Unit = {}) {
+        val data = versionFields(updatedAt).toMutableMap()
         data["lastSeen"] = FieldValue.serverTimestamp()
-        if (updatedAt != null && updatedAt > 0) data["appUpdatedAt"] = Timestamp(Date(updatedAt))
         deviceRef(uid).set(data, SetOptions.merge())
-            .addOnFailureListener { e -> Log.e(TAG, "Version report after the update failed", e) }
+            .addOnSuccessListener { onDone(true) }
+            .addOnFailureListener { e -> Log.e(TAG, "Version report after the update failed", e); onDone(false) }
     }
 
     fun updateFcmToken(uid: String, token: String) {
@@ -148,7 +153,7 @@ class FirebaseRepo {
     }
 
     /** Update the battery snapshot stored on the device record (level 0-100, charging). */
-    fun updateBattery(uid: String, level: Int, charging: Boolean, onDone: (Boolean) -> Unit = {}) {
+    fun updateBattery(uid: String, level: Int, charging: Boolean, updatedAt: Long? = null, onDone: (Boolean) -> Unit = {}) {
         deviceRef(uid).set(
             mapOf(
                 "battery" to mapOf(
@@ -159,7 +164,7 @@ class FirebaseRepo {
                 // Every battery report doubles as a heartbeat for the parents' "silent for 24 h" alert,
                 // and repeats the app version so an in-place update shows up without a re-pair.
                 "lastSeen" to FieldValue.serverTimestamp()
-            ) + versionFields(),
+            ) + versionFields(updatedAt),
             SetOptions.merge()
         ).addOnSuccessListener { onDone(true) }
             .addOnFailureListener { e -> Log.e(TAG, "Battery update failed", e); onDone(false) }

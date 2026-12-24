@@ -37,7 +37,8 @@ function log(...args) {
 }
 
 // ---------- what the updater remembers between runs ----------
-// { lastCheck, latest, seenVersion, lastUpdate: { from, to, at }, staged: { version, file, sha256 }, note }
+// { lastCheck, latest, seenVersion, lastUpdate: { from, to, at }, staged: { version, file, sha256, url, name },
+//   manual: <version that cannot be installed silently on this PC>, note }
 
 function statePath() {
   return path.join(app.getPath('userData'), STATE_FILE);
@@ -72,7 +73,7 @@ function noteInstalled() {
   const current = app.getVersion();
   const st = readState();
   if (st.seenVersion === current) return;
-  const patch = { seenVersion: current, staged: null, note: null };
+  const patch = { seenVersion: current, staged: null, manual: null, note: null };
   if (typeof st.seenVersion === 'string') patch.lastUpdate = { from: st.seenVersion, to: current, at: Date.now() };
   removeStaged(st.staged);
   writeState(patch);
@@ -244,7 +245,7 @@ async function stage(asset) {
   const part = dest + '.part';
   await download(asset, part, () => {});
   fs.renameSync(part, dest);
-  writeState({ staged: { version: asset.version, file: dest, sha256: asset.sha256 }, note: null });
+  writeState({ staged: { version: asset.version, file: dest, sha256: asset.sha256, url: asset.url, name: asset.name }, note: null });
 }
 
 /** Installs the staged download with no wizard and brings the app back. Resolves false when it could not start. */
@@ -262,7 +263,8 @@ async function installStaged(staged, hidden) {
   }
   const command = silentInstallCommand(staged.file, process.execPath, hidden);
   if (!command) {
-    writeState({ note: 'This PC\'s folder names do not allow a silent install. Use "Update to v' + staged.version + '".' });
+    // Remembered, so this version is not tried again every few minutes: the page shows the button instead.
+    writeState({ manual: staged.version, note: 'A folder name on this PC does not allow a silent install. Use "Update to v' + staged.version + '" at the top.' });
     return false;
   }
   await new Promise((resolve, reject) => {
@@ -293,11 +295,16 @@ async function autoTick(env) {
       st = readState();
       changed = true;
     } else if (!found && st.staged && isRelease(st.staged.version) && isNewer(st.staged.version, app.getVersion())) {
-      found = { version: st.staged.version };   // after a restart: the download is still waiting to be installed
+      // After a restart the download is still waiting to be installed. The asset is checked again as a
+      // feed entry would be, so "Update to vx.y.z" can also fetch it by hand.
+      found = pickWindowsAsset(
+        { version: st.staged.version, windows: { [isPortable() ? 'portable' : 'installer']: { url: st.staged.url, sha256: st.staged.sha256 } } },
+        isPortable()
+      ) || { version: st.staged.version };
     }
     const version = found ? found.version : null;
     const step = autoStep({
-      auto: true, found: version, current: app.getVersion(), admin: isAdminInstall(),
+      auto: true, found: version, current: app.getVersion(), admin: isAdminInstall() || (!!version && st.manual === version),
       staged: st.staged ? st.staged.version : null, canInstall: canInstallNow(env.window)
     });
     if (step === 'download' && found && found.url) {
@@ -333,6 +340,8 @@ function state(auto) {
     available: found ? found.version : null,
     staged: stagedOk,
     needsAdmin: isAdminInstall(),
+    // A silent install of this version was refused on this PC: the page offers "Update to vx.y.z" instead.
+    needsManual: !!found && typeof st.manual === 'string' && st.manual === found.version,
     note: typeof st.note === 'string' ? st.note : null
   };
 }

@@ -303,7 +303,7 @@ function storeSet(key, value) {
 // What the main process knows about updates (Settings → Updates and the top bar). With
 // "Update automatically" ticked the main process checks once a day and installs by itself;
 // the top-right "Update to x.y.z" button is the by-hand way, shown only when the box is
-// unticked or a silent install is not possible (the app is installed for all users).
+// unticked or a silent install is not possible (installed for all users, or refused on this PC).
 let updateInfo = null;
 
 function setupUpdates() {
@@ -325,7 +325,7 @@ async function refreshUpdate() {
   try {
     updateInfo = await window.kavach.updateState();
     const version = updateInfo.available;
-    const byHand = !updateInfo.auto || updateInfo.needsAdmin;
+    const byHand = !updateInfo.auto || updateInfo.needsAdmin || updateInfo.needsManual;
     $('updateButton').textContent = version && byHand ? 'Update to v' + version : '';
     show('updateButton', !!(version && byHand));
     renderUpdatesUi(updateInfo);

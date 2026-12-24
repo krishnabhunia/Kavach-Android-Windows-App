@@ -31,10 +31,9 @@ class UpdateWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
                     UpdateNotifier.maybeNotify(ctx, appName, update.version)
                     Result.success()
                 }
-                else -> {
-                    Updater.installSilentlyBlocking(ctx, appKey, appName, update)
-                    Result.success()
-                }
+                else ->
+                    if (Updater.installSilentlyBlocking(ctx, appKey, appName, update, wait)) Result.success()
+                    else Result.retry()   // opened during the download: not under the user's hands
             }
         } catch (e: Exception) {
             Log.e(TAG, "Automatic update failed; it is tried again later", e)

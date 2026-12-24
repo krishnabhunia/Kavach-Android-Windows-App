@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.google.firebase.auth.FirebaseAuth
 import com.krishna.kavach.kid.data.FirebaseRepo
+import com.krishna.kavach.update.UpdatePrefs
 
 /**
  * Reads the current battery snapshot and updates the device record so the
@@ -27,7 +28,7 @@ class BatteryReceiver : BroadcastReceiver() {
         if (snapshot.level < 0) return
 
         val pending = goAsync()
-        FirebaseRepo().updateBattery(uid, snapshot.level, snapshot.charging) { ok ->
+        FirebaseRepo().updateBattery(uid, snapshot.level, snapshot.charging, UpdatePrefs.lastUpdate(context)?.third) { ok ->
             Log.i(TAG, "Battery ${snapshot.level}% charging=${snapshot.charging} ok=$ok")
             pending.finish()
         }

@@ -223,7 +223,7 @@ function setupUpdates() {
     const u = api.updateInfo ? api.updateInfo() : null;
     if (r.error) $('updCheckStatus').textContent = r.error;
     else if (!r.available) $('updCheckStatus').textContent = 'You have the latest version.';
-    else if (u && u.auto && !u.needsAdmin) $('updCheckStatus').textContent = 'Version ' + r.version + ' found. It installs by itself when the window is idle.';
+    else if (u && u.auto && !u.needsAdmin && !u.needsManual) $('updCheckStatus').textContent = 'Version ' + r.version + ' found. It installs by itself when the window is idle.';
     else $('updCheckStatus').textContent = 'Version ' + r.version + ' is available — use "Update to v' + r.version + '" at the top.';
   });
   window.kavach.onUpdateStatus((text) => { $('versionStatus').textContent = text; });
@@ -247,6 +247,9 @@ export function renderUpdatesUi(u) {
     kind = 'tap';
     title = 'Kavach Desktop ' + u.available + ' is ready';
     lines.push('Kavach Desktop is installed for all users, so Windows asks for an administrator. Use "Update to v' + u.available + '" at the top.');
+  } else if (u.available && u.needsManual) {
+    kind = 'tap';
+    title = 'Kavach Desktop ' + u.available + ' is ready';   // the note below says why it needs a click
   } else if (u.staged) {
     kind = 'found';
     title = 'Kavach Desktop ' + u.staged + ' is downloaded';
