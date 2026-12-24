@@ -18,6 +18,7 @@ import com.krishna.kavach.kid.databinding.ActivityMainBinding
 import com.krishna.kavach.kid.location.LocateResponder
 import com.krishna.kavach.kid.sync.SentSmsSync
 import com.krishna.kavach.kid.sync.SyncMode
+import com.krishna.kavach.update.AutoUpdate
 import com.krishna.kavach.update.UpdatePrefs
 import com.krishna.kavach.update.Updater
 
@@ -41,7 +42,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        binding.versionText.text = BuildConfig.VERSION_NAME
+        // A test build shows its full name (1.24.0-beta.95), as Settings > Updates does; a release its number.
+        binding.versionText.text = AutoUpdate.shownVersion(BuildConfig.VERSION_NAME, BuildConfig.BUILD_LABEL)
 
         // Hidden entry: long-press anywhere opens Settings (pairing, permissions, …).
         binding.content.setOnLongClickListener {

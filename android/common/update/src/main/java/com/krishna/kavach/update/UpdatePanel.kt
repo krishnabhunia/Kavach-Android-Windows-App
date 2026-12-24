@@ -19,7 +19,7 @@ import com.krishna.kavach.ui.Ui
  *  - ticked (the default): GitHub is checked once a day and a newer full
  *    release installs by itself; updating or downgrading by hand is locked;
  *  - unticked: nothing is checked or installed by itself; "Check for updates",
- *    "Update to x.y.z" and Other versions work by hand, as before 1.23.0.
+ *    "Update to x.y.z" and Other versions work by hand, as before 1.24.0.
  *
  * Call [onStart] from the activity's onStart. [onAutoChanged] tells the screen
  * to show or hide its by-hand part (Other versions).

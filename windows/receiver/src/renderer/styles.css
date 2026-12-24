@@ -443,8 +443,7 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .upd-title.off, .upd-title.tap { color: var(--error); }
 .upd-title.found { color: var(--blue); }
 /* The exact Kavach Kid version of the chosen child's phone */
-.kid-ver { border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; }
 .kid-ver:empty { display: none; }
-.kid-ok { color: var(--green); font-weight: 600; }
-.kid-behind, .kid-beta { color: var(--error); font-weight: 600; }
+/* A Kid that is not the latest is red; every other version line keeps the default colour. */
+.kid-behind { color: var(--error); font-weight: 700; }
 .set-list .kid-line { font-size: 13px; }

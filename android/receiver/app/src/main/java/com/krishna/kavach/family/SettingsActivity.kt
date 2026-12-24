@@ -2,12 +2,7 @@ package com.krishna.kavach.family
 
 import android.content.Intent
 import android.os.Bundle
-import android.graphics.Typeface
 import android.text.InputFilter
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
-import android.text.style.StyleSpan
 import android.widget.TextView
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
@@ -91,7 +86,10 @@ class SettingsActivity : AppCompatActivity() {
         versions.setVisible(!UpdatePrefs.isAuto(this))
         accordion.onOpen = { key -> if (key == GROUP_UPDATES && !UpdatePrefs.isAuto(this)) versions.load() }
 
-        AboutUs.build(this, root, getString(R.string.app_name), BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, BuildConfig.RELEASE_DATE)
+        AboutUs.build(
+            this, root, getString(R.string.app_name),
+            AutoUpdate.shownVersion(BuildConfig.VERSION_NAME, BuildConfig.BUILD_LABEL), BuildConfig.VERSION_CODE, BuildConfig.RELEASE_DATE
+        )
 
         savedInstanceState?.let {
             activeCode = it.getString(KEY_CODE)
@@ -195,22 +193,10 @@ class SettingsActivity : AppCompatActivity() {
         renderChildren()
     }
 
-    /** "Kavach Kid 1.23.0 · Release · up to date": the status in green, "behind …" and Beta in red. */
+    /** "Kavach Kid 1.23.0" or "Kavach Kid 1.24.0-beta.412": red and bold when it is not the latest, else the default colour. */
     private fun kidVersionLine(d: ChildDevice, newest: String?): TextView {
-        val base = FamilyText.kidVersion(d.appVersion, d.appBuild, d.appChannel)
-        val status = FamilyText.kidStatus(d.appVersion, d.appBuild, d.appChannel, newest)
-        val line = SpannableStringBuilder(base)
-        if (base.endsWith("Beta")) {
-            line.setSpan(ForegroundColorSpan(Ui.RED), base.length - 4, base.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-        if (status.isNotEmpty()) {
-            line.append(" · ")
-            val from = line.length
-            line.append(status)
-            line.setSpan(ForegroundColorSpan(if (status == "up to date") Ui.GREEN else Ui.RED), from, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            line.setSpan(StyleSpan(Typeface.BOLD), from, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-        return Ui.text(this, line, 13f, Ui.INK)
+        val behind = FamilyText.kidBehind(d.appVersion, d.appBuild, d.appChannel, newest)
+        return Ui.text(this, FamilyText.kidVersion(d.appVersion, d.appBuild, d.appChannel), 13f, if (behind) Ui.RED else Ui.INK, bold = behind)
     }
 
     private fun renderChildren() {
@@ -231,7 +217,10 @@ class SettingsActivity : AppCompatActivity() {
             text.addView(Ui.text(this, if (d.name != d.model) "${d.name} — ${d.model}" else d.name, 14f, Ui.INK, bold = true))
             text.addView(Ui.text(this, "Seen ${FamilyText.ago(d.lastSeen, now)} · ${FamilyText.battery(d.batteryLevel, d.charging)}", 12f, Ui.MUTED))
             text.addView(kidVersionLine(d, newest))
-            FamilyText.kidDetail(d.appVersionCode, d.appBuiltOn, d.appUpdatedAt?.let { UpdateText.stamp(it) })
+            FamilyText.kidDetail(
+                d.appVersionCode, d.appBuiltOn, d.appUpdatedAt?.let { UpdateText.stamp(it) },
+                newest?.takeIf { FamilyText.kidBehind(d.appVersion, d.appBuild, d.appChannel, it) }
+            )
                 .takeIf { it.isNotEmpty() }?.let { text.addView(Ui.text(this, it, 12f, Ui.MUTED)) }
             row.addView(text, Ui.weighted())
             val more = Ui.text(this, "⋮", 22f, Ui.INK).apply { setPadding(dp(12), dp(4), dp(8), dp(4)) }

@@ -183,7 +183,9 @@ function createWindow() {
     height: 780,
     minWidth: 860,
     minHeight: 560,
-    title: 'Kavach Desktop ' + app.getVersion(),
+    // The one place, with Settings › Updates, that shows this app's own version: the build's full
+    // name on a test build (1.24.0-beta.95), the bare number on a release.
+    title: 'Kavach Desktop ' + buildInfo().label,
     backgroundColor: '#ffffff',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -192,6 +194,9 @@ function createWindow() {
       nodeIntegration: false
     }
   });
+
+  // The page's own <title> ("Kavach Desktop") would replace the title above once it loads.
+  win.on('page-title-updated', (e) => e.preventDefault());
 
   // External links open in the default browser, never inside the app.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -280,7 +285,7 @@ if (!app.requestSingleInstanceLock()) {
       return r;
     });
     ipcMain.handle('app:about', () => ({
-      version: app.getVersion(),
+      version: buildInfo().label,   // goes into the feedback mail, so a report names the exact build
       releaseDate: releaseDate(),
       os: os.type() + ' ' + os.release() + ' (' + os.arch() + ')'
     }));

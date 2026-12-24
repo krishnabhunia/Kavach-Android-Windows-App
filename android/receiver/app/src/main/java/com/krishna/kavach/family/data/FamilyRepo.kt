@@ -35,7 +35,7 @@ data class ChildDevice(
     val model: String = name,
     val batteryLevel: Int? = null,
     val charging: Boolean = false,
-    /** What Kavach Kid says about its own build (1.20.0+ sends appVersion, 1.23.0+ the rest). */
+    /** What Kavach Kid says about its own build (1.20.0+ sends appVersion, 1.24.0+ the rest). */
     val appVersion: String? = null,
     val appBuild: String? = null,
     val appChannel: String? = null,

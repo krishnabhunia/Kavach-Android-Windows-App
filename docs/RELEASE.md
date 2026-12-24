@@ -94,11 +94,11 @@ releases in this repo would take that place.
 
 | SrNo. | App | How it updates |
 |---|---|---|
-| 1 | Kavach Kid, Kavach Family | **Updates** section, since 1.23.0: a tick box **Update automatically** (ticked from the first start). Ticked: one check a day, and a newer full release installs by itself (see "Update automatically" below). Unticked: nothing is checked or installed by itself; "Check for updates" / "Update to x.y.z" download the APK (SHA-256 checked) and open Android's installer. |
-| 2 | Kavach Desktop | The same tick box, since 1.23.0. Ticked: one check a day by the main process; the Setup (or the portable exe) is downloaded in the background and installed with no wizard while nobody is using the window. Unticked: "Check for updates" in Settings, then the top-right **Update to vx.y.z** button; installed app: downloads and runs the new installer; portable app: downloads the new exe next to the old one and restarts into it. |
+| 1 | Kavach Kid, Kavach Family | **Updates** section, since 1.24.0: a tick box **Update automatically** (ticked from the first start). Ticked: one check a day, and a newer full release installs by itself (see "Update automatically" below). Unticked: nothing is checked or installed by itself; "Check for updates" / "Update to x.y.z" download the APK (SHA-256 checked) and open Android's installer. |
+| 2 | Kavach Desktop | The same tick box, since 1.24.0. Ticked: one check a day by the main process; the Setup (or the portable exe) is downloaded in the background and installed with no wizard while nobody is using the window. Unticked: "Check for updates" in Settings, then the top-right **Update to vx.y.z** button; installed app: downloads and runs the new installer; portable app: downloads the new exe next to the old one and restarts into it. |
 | 3 | All apps | Settings › Updates › **Other versions** lists every version that can be installed (GitHub releases API of this repo; only `claude-v*` releases that carry `latest.json`, so 1.19.1 and later) with Upgrade / Downgrade; each version is read from its own release's `latest.json` and SHA-256 checked. Desktop installs the older installer / portable exe over the current one. Android cannot install an older version over a newer one, so a downgrade saves the APK to Downloads (Android 10+), then opens Android's uninstall prompt; the user installs the file from Downloads (Family: sign in again; Kid: pair again — the parent apps merge the old entry). |
 
-### Update automatically (1.23.0)
+### Update automatically (1.24.0)
 
 One rule in all three apps: **ticked = the app keeps itself on the newest full release; unticked = everything by hand.**
 
@@ -121,9 +121,11 @@ Where a silent install is not possible the app falls back to one tap or one clic
 | 4 | Android 17 and later | The same, until `targetSdk` is raised from 34 to 35 (Android demands a newer target on each release) |
 | 5 | Kavach Desktop installed for all users (under Program Files) | The top-right **Update to vx.y.z** button, because Windows asks for an administrator |
 
-The release that brings the tick box (1.23.0) is installed by hand one last time, in every app.
+The release that brings the tick box (1.24.0) is installed by hand one last time, in every app.
 
-#### Device checklist for 1.23.0 (only a real phone and PC can prove these)
+Why 1.24.0 and not 1.23.0: the tick box was built for 1.23.0, but release `claude-v1.23.0` was published from the commit before it was merged (another change carried the same number). A version is published once, so the tick box and the exact Kid version are first released in 1.24.0.
+
+#### Device checklist for 1.24.0 (only a real phone and PC can prove these)
 
 | SrNo. | Check | Expected |
 |---|---|---|
@@ -136,8 +138,13 @@ The release that brings the tick box (1.23.0) is installed by hand one last time
 | 7 | Desktop, installed for one user: leave it minimised or in the tray with a newer release published | It closes, installs with no wizard and comes back (hidden if it was in the tray) |
 | 8 | Desktop portable | It restarts into the new exe next to the old one |
 | 9 | Desktop installed for all users | No silent install; the **Update to vx.y.z** button shows |
-| 10 | Desktop and Family, with a paired Kid on 1.23.0 | "Kavach Kid 1.23.0 · Release · up to date", and the detail line with build, built date and "updated itself on" |
-| 11 | A Kid on a pull-request build | "Kavach Kid 1.23.0-beta.N · Beta" in Desktop and Family |
+| 10 | Desktop and Family, with a paired Kid on the newest release | "Kavach Kid 1.24.0" in the default colour, and the detail line with build, built date and "updated itself on" |
+| 11 | A Kid on a pull-request build whose number is above the newest release | "Kavach Kid 1.25.0-beta.N" in the default colour, in Desktop and Family |
+| 12 | A Kid older than the newest release (or a beta of a version that is already released) | The same line in red and bold; pointing at it in Desktop names the newest release; the detail line ends "newest release is x.y.z" |
+| 13 | Desktop on a pull-request build | Window title "Kavach Desktop 1.24.0-beta.N"; Settings › Updates "Kavach Desktop 1.24.0-beta.N · Beta"; no version beside the name in the main window; none in About Us |
+| 14 | Desktop on a full release | Window title "Kavach Desktop 1.24.0"; Settings › Updates "Kavach Desktop 1.24.0 · Release" |
+| 15 | Kid on a pull-request build | Main screen "1.24.0-beta.N"; Settings › Updates the same with "· Beta"; no version in About Us, "Released on" still there |
+| 16 | Kid, Family, Desktop: About Us › ✉ Send | The mail subject carries the version with its beta name, e.g. "[Kavach Desktop 1.24.0-beta.N] Feedback" |
 
 ### What protects an update
 

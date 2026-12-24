@@ -136,11 +136,12 @@ export function renderChildrenUi() {
       el('div', 't1', name + model),
       el('div', 't2', 'Seen ' + ago(seen, now) + ' · ' + batteryText(d.data.battery))
     );
-    // The exact Kavach Kid on that phone: version, Release or Beta, up to date or behind.
+    // The exact Kavach Kid on that phone: only its version, red when it is not the latest.
+    const newestKid = api.newestKid ? api.newestKid() : null;
     const ver = el('div', 'kid-line');
-    ver.append(...kidLineNodes(kidLine(d.data, api.newestKid ? api.newestKid() : null)));
+    ver.append(...kidLineNodes(kidLine(d.data, newestKid)));
     text.append(ver);
-    const detail = kidDetail(d.data, stamp(tsMillis(d.data.appUpdatedAt)));
+    const detail = kidDetail(d.data, stamp(tsMillis(d.data.appUpdatedAt)), newestKid);
     if (detail) text.append(el('div', 't2', detail));
     const rn = el('button', null, 'Rename');
     rn.addEventListener('click', () => { renaming = d.childId; renderChildrenUi(); });
@@ -186,15 +187,13 @@ async function setupStartup() {
 
 // ---------- Updates: the "Update automatically" tick box, check now, other versions ----------
 
-/** The text nodes of a Kavach Kid version line; its status ("up to date", "behind …", "Beta") is coloured. */
+/** The node of a Kavach Kid version line: red when the Kid is not the latest, the default colour otherwise. */
 export function kidLineNodes(line) {
-  if (!line) return [];
-  if (line.kind === 'beta' && line.text.endsWith('Beta')) {
-    return [document.createTextNode(line.text.slice(0, -4)), el('span', 'kid-beta', 'Beta')];
-  }
-  const nodes = [document.createTextNode(line.text)];
-  if (line.status) nodes.push(document.createTextNode(' · '), el('span', 'kid-' + line.kind, line.status));
-  return nodes;
+  if (!line || !line.text) return [];
+  if (line.kind !== 'behind') return [document.createTextNode(line.text)];
+  const node = el('span', 'kid-behind', line.text);
+  if (line.tip) node.title = line.tip;
+  return [node];
 }
 
 function lastCheckedText(ms, now) {
@@ -315,7 +314,6 @@ async function loadVersions() {
 async function setupAbout() {
   let info = { version: '', releaseDate: '', os: '' };
   try { info = await window.kavach.about(); } catch (e) { console.error('[KavachDesktop] about', e); }
-  $('aboutVersion').textContent = 'Kavach Desktop · ' + info.version;
   $('aboutDate').textContent = info.releaseDate ? 'Released on ' + info.releaseDate : '';
   let type = 'Feedback';
   document.querySelectorAll('#aboutChips .chip-sel').forEach((chip) => {
