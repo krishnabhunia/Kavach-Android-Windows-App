@@ -3,11 +3,11 @@
 # Kavach repo itself (it is public, so the apps download straight from it).
 #
 # Usage: publish_release.sh <version> <owner/repo> <commit sha> <bundle dir>
-#   <bundle dir> holds Android/  portable/  windows-x64/  as built by the workflow.
+#   <bundle dir> holds Android/  portable/  windows-x64/  macOS/  as built by the workflow.
 # Needs: GH_TOKEN with contents: write on <owner/repo>, plus gh, node, python3, zip, curl.
 #
 # What it leaves on GitHub:
-#   release claude-v<version>   Kavach_Claude_<version>.zip, the four app files, latest.json
+#   release claude-v<version>   Kavach_Claude_<version>.zip, the five app files, latest.json
 #   release claude-feed         latest.json of the newest version - the fixed address
 #                               "Check for updates" reads in every app
 #
@@ -56,6 +56,7 @@ else
   cp "$BUNDLE/Android/KavachKid_${V}.apk" "$BUNDLE/Android/KavachFamily_${V}.apk" "$WORK/pub/"
   cp "$BUNDLE/portable/KavachDesktop_${V}.exe" "$WORK/pub/KavachDesktop_${V}.exe"
   cp "$BUNDLE/windows-x64/KavachDesktop_${V}.exe" "$WORK/pub/KavachDesktop_Setup_${V}.exe"
+  cp "$BUNDLE/macOS/KavachDesktop_${V}.dmg" "$WORK/pub/KavachDesktop_${V}.dmg"
   python3 "$HERE/make_update_feed.py" "$V" "$WORK/pub" "$REPO"
   # Gate: the apps' own update code must accept the feed before anything is published.
   node "$HERE/check_update_feed.js" "$WORK/pub/latest.json" "$V"
@@ -69,8 +70,9 @@ else
     echo "| 2 | KavachFamily_${V}.apk | Parent phone |"
     echo "| 3 | KavachDesktop_Setup_${V}.exe | Parent PC, 64-bit installer |"
     echo "| 4 | KavachDesktop_${V}.exe | Parent PC, portable |"
-    echo "| 5 | Kavach_Claude_${V}.zip | All of the above in one file |"
-    echo "| 6 | latest.json | Update feed read by the apps |"
+    echo "| 5 | KavachDesktop_${V}.dmg | Parent Mac, Apple silicon |"
+    echo "| 6 | Kavach_Claude_${V}.zip | All of the above in one file |"
+    echo "| 7 | latest.json | Update feed read by the apps |"
   } > "$WORK/notes.md"
   gh release create "$TAG" "$WORK/Kavach_Claude_${V}.zip" "$WORK"/pub/* -R "$REPO" \
     --target "$SHA" --title "Claude Kavach ${V}" --notes-file "$WORK/notes.md"
@@ -137,7 +139,7 @@ while IFS= read -r url; do
   fi
 done < <(python3 -c 'import json,sys
 d = json.load(open(sys.argv[1]))
-for group in ("android", "windows"):
+for group in ("android", "windows", "mac"):
     for entry in d.get(group, {}).values():
         print(entry["url"])' "$WORK/live.json")
 [ "$FAIL" = "0" ] || exit 1

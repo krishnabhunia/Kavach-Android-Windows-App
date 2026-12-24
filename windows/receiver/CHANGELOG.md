@@ -1,6 +1,19 @@
-# Kavach Desktop for Windows
+# Kavach Desktop for Windows and macOS
 
-## Next version (1.24.0, not released yet)
+## Next version (1.25.0, not released yet)
+
+### New
+
+- **Kavach Desktop for macOS** (Apple silicon): the same app, from the same code, as a disk image, `KavachDesktop_<version>.dmg`. Drag it onto Applications; macOS asks once for **Open Anyway** (System Settings › Privacy & Security), because the app has no Apple Developer ID. <!-- closes: #86 -->
+- On the Mac: a Mac menu (About, Settings… ⌘, , Quit ⌘Q, and Edit for ⌘C, ⌘V, ⌘A), the Kavach shield in the menu bar with Open and Quit, and a click on the Dock icon to open the window again.
+- On the Mac: Settings › Start-up reads "Open Kavach Desktop at login" (starts hidden, in the menu bar) and "Keep running in the menu bar when the window is closed".
+- On the Mac: **Update automatically** works as on Windows. The app downloads the new disk image, closes, swaps itself in its folder and opens again. If anything fails the old app stays and is opened again. Other versions lists releases from 1.25.0 on.
+
+### Changed
+
+- Nothing on Windows. The release now also carries the Mac file, and `latest.json` has a `mac` entry.
+
+## 1.24.0
 
 ### New
 

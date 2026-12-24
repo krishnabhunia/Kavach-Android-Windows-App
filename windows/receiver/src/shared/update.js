@@ -9,7 +9,8 @@
  * in the same repo can never displace it):
  * { "version": "1.10.0",
  *   "android": { "KavachKid": { url, sha256 }, "KavachFamily": { url, sha256 } },
- *   "windows": { "installer": { url, sha256 }, "portable": { url, sha256 } } }
+ *   "windows": { "installer": { url, sha256 }, "portable": { url, sha256 } },
+ *   "mac": { "dmg": { url, sha256 } } }      (since 1.25.0; Apple silicon)
  */
 const REPO = 'krishnabhunia/kavach-android-windows-app';
 const FEED_TAG = 'claude-feed';
@@ -80,12 +81,30 @@ function pickWindowsAsset(feed, portable) {
 }
 
 /**
+ * The Mac download from a parsed feed: the disk image the app installs itself
+ * from. null when missing (every release before 1.25.0), malformed, or not a
+ * release asset of the Kavach repo.
+ */
+function pickMacAsset(feed) {
+  if (!feed || typeof feed !== 'object' || parseVersion(feed.version) === null) return null;
+  const d = feed.mac && feed.mac.dmg;
+  if (!d || typeof d.url !== 'string' || typeof d.sha256 !== 'string') return null;
+  const asset = assetParts(d.url);
+  if (!asset || !/^[0-9a-fA-F]{64}$/.test(d.sha256)) return null;
+  if (asset.tag !== 'claude-v' + feed.version) return null;
+  if (!/\.dmg$/.test(asset.name)) return null;
+  return { version: feed.version, url: d.url, sha256: d.sha256.toLowerCase(), name: asset.name };
+}
+
+/**
  * The GitHub releases list -> [{ version, tag, publishedAt }], newest version
  * first. Only published (not draft) claude-v<x.y[.z]> releases that carry
  * their own latest.json count: releases up to 1.19.0 hold only the zip and
  * cannot be installed from inside the app, so they are not offered.
+ * [needs], when given, is a file ending the release must also carry: the Mac
+ * app passes '.dmg', so versions from before the Mac app are not offered there.
  */
-function parseReleases(list) {
+function parseReleases(list, needs) {
   if (!Array.isArray(list)) return [];
   const out = [];
   for (const r of list) {
@@ -93,6 +112,7 @@ function parseReleases(list) {
     const m = /^claude-v(\d+\.\d+(?:\.\d+)?)$/.exec(r.tag_name);
     if (!m) continue;
     if (!Array.isArray(r.assets) || !r.assets.some((a) => a && a.name === 'latest.json')) continue;
+    if (needs && !r.assets.some((a) => a && typeof a.name === 'string' && a.name.endsWith(needs))) continue;
     out.push({ version: m[1], tag: r.tag_name, publishedAt: typeof r.published_at === 'string' ? r.published_at : null });
   }
   return out.sort((a, b) => compareVersions(b.version, a.version));
@@ -233,7 +253,7 @@ function buildLabel(info, version) {
 
 module.exports = {
   REPO, FEED_TAG, FEED_URL, ASSET_PREFIX, RELEASES_API, RELEASES_PAGE,
-  parseVersion, compareVersions, isNewer, assetParts, pickWindowsAsset, parseReleases, tagFeedUrl,
+  parseVersion, compareVersions, isNewer, assetParts, pickWindowsAsset, pickMacAsset, parseReleases, tagFeedUrl,
   DAY_MS, IDLE_SECONDS, isRelease, dueForCheck, canInstallNow, needsAdmin, autoStep, mayInstallNow, needsRecheck, partFileName, isOldPart, newestKnown,
   silentInstallCommand, channelOf, buildLabel
 };

@@ -12,8 +12,8 @@ never clash. This workflow is scoped to `Claude/**` and uses namespaced tags.
 | 2 | Push / merge to `main` | Artifact `Kavach_Claude_<VERSION>` and GitHub Release `claude-v<VERSION>` (only when releasable) |
 | 3 | Manual (Actions → Run workflow) | Beta build |
 
-**One version for every app.** `Claude/VERSION` (now **1.10.1**) is the only
-version. Kavach Kid, Kavach Family and Kavach Desktop all build with it: Gradle
+**One version for every app.** `VERSION` is the only version. Kavach Kid, Kavach
+Family and Kavach Desktop (Windows and macOS) all build with it: Gradle
 reads it for `versionName` / `versionCode` (x×1,000,000 + y×1,000 + z), and
 `npm run sync-version` (run by every Desktop build) copies it into
 `package.json`. Any change to any app bumps `Claude/VERSION`, so every app
@@ -22,7 +22,7 @@ job of this workflow fails if the apps drift apart.
 
 **One pipeline.** A change under `Claude/` starts one run of this workflow. Its jobs:
 `version`, the checks `structure` and `firestore-rules` (a separate workflow,
-`claude-validate`, until 13 Dec 2026), `android`, `windows`, `package` and `release`.
+`claude-validate`, until 13 Dec 2026), `android`, `windows`, `macos` (since 1.25.0), `package` and `release`.
 The build and the release do not wait for the two checks; a failed check fails the run.
 
 ## What the zip contains
@@ -34,11 +34,11 @@ Kavach_Claude_<version>.zip
 │   └── KavachFamily_<version>.apk    (parent phone)
 ├── portable/
 │   └── KavachDesktop_<version>.exe   (parent PC, runs without installing)
-└── windows-x64/
-    └── KavachDesktop_<version>.exe   (parent PC, 64-bit installer: Start menu + desktop shortcut, uninstall from Settings → Apps)
+├── windows-x64/
+│   └── KavachDesktop_<version>.exe   (parent PC, 64-bit installer: Start menu + desktop shortcut, uninstall from Settings → Apps)
+└── macOS/
+    └── KavachDesktop_<version>.dmg   (parent Mac, Apple silicon; since 1.25.0)
 ```
-
-`windows-x64/` (installer) and `macOS/` are added when those builds exist.
 
 ## Secrets (one-time)
 
@@ -59,6 +59,12 @@ then download `google-services.json` again (it now lists `com.krishna.kavach.kid
 
 Without the secrets the workflow still builds (debug key, placeholder config) and shows
 **Not releasable** in the run summary; no GitHub Release is published.
+
+Optional, macOS only: `MACOS_CERT_P12_BASE64`, `MACOS_CERT_PASSWORD`, `APPLE_ID`,
+`APPLE_TEAM_ID`, `APPLE_APP_PASSWORD` (the same names as in the Evict repo). Kavach
+Desktop for the Mac needs none of them. Without them the Mac app is ad-hoc signed and
+the release is still published; with all five the pipeline signs with the Developer ID
+and notarises. See [`../macOS/README.md`](../macOS/README.md), "Signing".
 
 ## Release key — keep it safe
 
@@ -127,6 +133,8 @@ Why 1.24.0 and not 1.23.0: the tick box was built for 1.23.0, but release `claud
 
 #### Device checklist for 1.24.0 (only a real phone and PC can prove these)
 
+(The checklist for the Mac app, 1.25.0, follows after this one.)
+
 | SrNo. | Check | Expected |
 |---|---|---|
 | 1 | Kid on Android 12+: publish a higher test release, wait a day or tap **Check now** | The new version installs with no screen; Settings › Updates shows "Last update: old → new"; sync keeps running |
@@ -146,6 +154,42 @@ Why 1.24.0 and not 1.23.0: the tick box was built for 1.23.0, but release `claud
 | 15 | Kid on a pull-request build | Main screen "1.24.0-beta.N"; Settings › Updates the same with "· Beta"; no version in About Us, "Released on" still there |
 | 16 | Kid, Family, Desktop: About Us › ✉ Send | The mail subject carries the version with its beta name, e.g. "[Kavach Desktop 1.24.0-beta.N] Feedback" |
 
+### Kavach Desktop for macOS (1.25.0)
+
+The Mac app is the Windows app's code, packaged for Apple silicon by the `macos` job.
+Everything about it is in [`../macOS/README.md`](../macOS/README.md). In short:
+
+| SrNo. | Point | How |
+|---|---|---|
+| 1 | Version | The one `VERSION`, as every app. A change to any app releases the new number for Windows, macOS and Android together |
+| 2 | File | `macOS/KavachDesktop_<version>.dmg` in the zip; `KavachDesktop_<version>.dmg` in the release; `mac.dmg` in `latest.json` |
+| 3 | Signing | Ad-hoc (no Developer ID needed for one's own Mac); the first open needs **Open Anyway** once |
+| 4 | Self-update | Same rules as Windows. The app downloads the disk image, closes, swaps itself and opens again |
+| 5 | Proved by the pipeline, on a real Mac | The disk image, the signature, Apple silicon, the version, the swap, that the swapped app opens and stays open, and that a broken download changes nothing (`macOS/ci-check.sh`) |
+
+#### Device checklist for 1.25.0 (only the Mac mini can prove these)
+
+| SrNo. | Check | Expected |
+|---|---|---|
+| 1 | Open the .dmg, drag Kavach Desktop onto Applications, open it from Applications | macOS blocks it once; System Settings › Privacy & Security › **Open Anyway** opens it |
+| 2 | Window title | "Kavach Desktop 1.25.0" (on a pull-request build "Kavach Desktop 1.25.0-beta.N") |
+| 3 | Sign in with the parent account | The same children as on the Windows PC; SMS, Calls and Location fill in |
+| 4 | Menu bar at the top: Kavach Desktop › Settings… and ⌘, | The Settings panel opens; About Kavach Desktop opens it at About Us |
+| 5 | ⌘C, ⌘V, ⌘A in a search box; Calls › Copy table, then paste into Numbers or Notes | The shortcuts work; the table pastes with its six columns |
+| 6 | Close the window with the red button | The window goes; the shield stays in the menu bar; a new SMS on the child's phone still alerts |
+| 7 | Click the shield › Open Kavach Desktop; also click the Dock icon | The window comes back both ways |
+| 8 | The first alert | macOS asks to allow notifications; after **Allow**, alerts appear as Mac notifications |
+| 9 | Settings › Start-up | "Open Kavach Desktop at login" and "Keep running in the menu bar when the window is closed" |
+| 10 | Tick "Open Kavach Desktop at login", log out and in | Kavach Desktop is running with no window, shield in the menu bar. If the window shows, report it: the hidden start is the part that could not be tested |
+| 11 | Settings › Updates | "Kavach Desktop 1.25.0 · Release · Mac app"; the tick box is ticked; "Up to date" after the first check |
+| 12 | When the next version is released, leave the box ticked and the window closed | Within a day the app is replaced by itself and reopens hidden; "Last update: 1.25.0 → x.y.z"; macOS does not ask for Open Anyway again |
+| 13 | Untick the box, Other versions | Only versions from 1.25.0 on are listed; Update or Downgrade swaps the app and reopens it |
+| 14 | Children & devices and the toolbar | The Kavach Kid version, red when it is not the latest, as on Windows |
+| 15 | About Us › ✉ Send | The mail body says "System: macOS <version> (arm64)" |
+| 16 | The Windows PC after its update to 1.25.0 | Nothing changed: no menu, tray icon, "Start with Windows", "… · Installer" |
+
+If row 12 fails, the reason is in `~/Library/Application Support/Kavach Desktop/updates/mac-update.log`.
+
 ### What protects an update
 
 | SrNo. | Check | Where |
@@ -153,6 +197,7 @@ Why 1.24.0 and not 1.23.0: the tick box was built for 1.23.0, but release `claud
 | 1 | A download is accepted only from this repo's release `claude-v<that version>`, as `<tag>/<file>` and nothing else | `shared/update.js` `assetParts`, `UpdateManifest.assetParts` |
 | 2 | The file's SHA-256 must match the feed | `updater.js`, `UpdateClient.kt` |
 | 3 | Android only installs an update signed with the same Kavach release key | Android itself |
+| 4 | The Mac app is replaced only by an app whose signature verifies; on any failure the old app stays and is opened again | `shared/mac.js` `UPDATE_SCRIPT` |
 
 ### Release gates (a release the apps cannot see fails the run)
 

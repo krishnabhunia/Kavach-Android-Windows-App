@@ -5,6 +5,7 @@ Usage: make_update_feed.py <version> <dir> <owner/repo>
 
 <dir> must hold the release files, named as published:
   KavachKid_<v>.apk  KavachFamily_<v>.apk  KavachDesktop_Setup_<v>.exe  KavachDesktop_<v>.exe
+  KavachDesktop_<v>.dmg
 Every entry gets its download URL in <owner/repo>'s release claude-v<v> and its SHA-256.
 <owner/repo> is the Kavach repo itself (public); it is written in lower case, the
 form the apps compare against.
@@ -53,6 +54,10 @@ def main(argv):
         "windows": {
             "installer": entry(f"KavachDesktop_Setup_{version}.exe"),
             "portable": entry(f"KavachDesktop_{version}.exe"),
+        },
+        # Kavach Desktop for macOS (Apple silicon), since 1.25.0.
+        "mac": {
+            "dmg": entry(f"KavachDesktop_{version}.dmg"),
         },
     }
     with open(os.path.join(folder, "latest.json"), "w", encoding="utf-8") as f:

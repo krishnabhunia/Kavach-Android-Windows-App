@@ -39,6 +39,29 @@ export function setupSettings(pageApi) {
   setupAbout();
   renderAccountsUi();
   renderChildrenUi();
+  applyMacWording();
+  // The Mac menu: Settings… (⌘,) and About Kavach Desktop open this panel.
+  if (window.kavach.onOpenSettings) window.kavach.onOpenSettings((group) => {
+    if (group !== 'about') { openSettings(group || null); return; }
+    openSettings(null);
+    const about = document.querySelector('#settingsPanel .about-strip');
+    if (about) about.scrollIntoView({ block: 'start' });
+  });
+}
+
+/** True in Kavach Desktop for the Mac. The app is the same; only these words differ. */
+function onMac() {
+  return window.kavach.platform === 'darwin';
+}
+
+/** macOS has a menu bar where Windows has a tray, and "open at login" where Windows has "start with Windows". */
+function applyMacWording() {
+  if (!onMac()) return;
+  $('accNotifyTitle').textContent = 'Notifications · Mac alerts';
+  $('nRunsHint').textContent = 'Alerts come while Kavach Desktop runs (also when its window is closed). macOS asks once to allow notifications.';
+  $('sStartLabel').textContent = 'Open Kavach Desktop at login';
+  $('sCloseLabel').textContent = 'Keep running in the menu bar when the window is closed';
+  $('sQuitHint').textContent = 'Quit from the menu-bar icon\'s menu, or with ⌘Q.';
 }
 
 export function openSettings(group) {
@@ -245,14 +268,16 @@ export function renderUpdatesUi(u) {
   } else if (u.available && u.needsAdmin) {
     kind = 'tap';
     title = 'Kavach Desktop ' + u.available + ' is ready';
-    lines.push('Kavach Desktop is installed for all users, so Windows asks for an administrator. Use "Update to v' + u.available + '" at the top.');
+    lines.push(u.mac
+      ? 'Kavach Desktop cannot replace itself where it is now (opened from the disk image, or in a folder you cannot change). Move it to Applications, or use "Update to v' + u.available + '" at the top.'
+      : 'Kavach Desktop is installed for all users, so Windows asks for an administrator. Use "Update to v' + u.available + '" at the top.');
   } else if (u.available && u.needsManual) {
     kind = 'tap';
     title = 'Kavach Desktop ' + u.available + ' is ready';   // the note below says why it needs a click
   } else if (u.staged) {
     kind = 'found';
     title = 'Kavach Desktop ' + u.staged + ' is downloaded';
-    lines.push('It installs by itself as soon as the window is idle: minimised, in the tray, or not used for 5 minutes.');
+    lines.push('It installs by itself as soon as the window is idle: minimised, ' + (u.mac ? 'closed to the menu bar' : 'in the tray') + ', or not used for 5 minutes.');
   } else if (u.available) {
     kind = 'found';
     title = 'Kavach Desktop ' + u.available + ' found';
