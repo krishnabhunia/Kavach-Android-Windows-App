@@ -19,7 +19,7 @@ const { Readable, Transform } = require('stream');
 const { pipeline } = require('stream/promises');
 const {
   FEED_URL, RELEASES_API, RELEASES_PAGE, isNewer, compareVersions, pickWindowsAsset, parseReleases, tagFeedUrl,
-  dueForCheck, canInstallNow, needsAdmin, autoStep, mayInstallNow, needsRecheck, silentInstallCommand, isRelease
+  dueForCheck, canInstallNow, needsAdmin, autoStep, mayInstallNow, needsRecheck, partFileName, isOldPart, silentInstallCommand, isRelease
 } = require('./shared/update.js');
 
 const STATE_FILE = 'update-state.json';
@@ -122,6 +122,23 @@ async function check() {
   }
 }
 
+/**
+ * The part file for one download of [name] into [dir]: a name of its own, so a background
+ * download and a by-hand update of the same file cannot collide. Old left-overs are cleared away.
+ */
+function newPartFile(dir, name) {
+  try {
+    const now = Date.now();
+    for (const f of fs.readdirSync(dir)) {
+      const full = path.join(dir, f);
+      if (isOldPart(f, name, fs.statSync(full).mtimeMs, now)) fs.rmSync(full, { force: true });
+    }
+  } catch (e) {
+    log('old part files could not be cleared', e && e.message ? e.message : e);
+  }
+  return path.join(dir, partFileName(name, crypto.randomBytes(6).toString('hex')));
+}
+
 async function download(asset, dest, onProgress) {
   const res = await net.fetch(asset.url, { headers: { 'User-Agent': userAgent() } });
   if (!res.ok || !res.body) throw new Error('download answered HTTP ' + res.status);
@@ -197,7 +214,7 @@ async function install(asset, status) {
       : path.join(app.getPath('temp'), 'kavach-update');
     fs.mkdirSync(dir, { recursive: true });
     const dest = path.join(dir, asset.name);
-    const part = dest + '.part';
+    const part = newPartFile(dir, asset.name);
     status('Downloading Kavach Desktop ' + asset.version + '…');
     await download(asset, part, (pct) => status('Downloading Kavach Desktop ' + asset.version + '… ' + pct + '%'));
     fs.renameSync(part, dest);
@@ -242,7 +259,7 @@ async function stage(asset) {
   const dir = stageDir();
   fs.mkdirSync(dir, { recursive: true });
   const dest = path.join(dir, asset.name);
-  const part = dest + '.part';
+  const part = newPartFile(dir, asset.name);
   await download(asset, part, () => {});
   fs.renameSync(part, dest);
   writeState({ staged: { version: asset.version, file: dest, sha256: asset.sha256, url: asset.url, name: asset.name }, note: null });

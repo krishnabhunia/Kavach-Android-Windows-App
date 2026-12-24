@@ -157,6 +157,26 @@ function autoStep(s) {
   return s.canInstall ? 'install' : 'wait';
 }
 
+/** A part file older than this belongs to no running download. */
+const OLD_PART_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * Every download writes to a part file of its own ([token] is unique per
+ * attempt), so a background download and a click on "Update to vx.y.z" for the
+ * same file never write to, rename or delete each other's part.
+ */
+function partFileName(name, token) {
+  return String(name) + '.' + String(token) + '.part';
+}
+
+/** True for a left-over part of [name] (from a download that was cut off) that may be cleared away. */
+function isOldPart(fileName, name, modifiedMs, now) {
+  const f = String(fileName || '');
+  const n = String(name || '');
+  if (!n || !f.startsWith(n + '.') || !f.endsWith('.part')) return false;
+  return Number(now) - Number(modifiedMs) > OLD_PART_MS;
+}
+
 /**
  * Asked again at the last moment before the app closes itself to install:
  * reading the feed and checking the file take time, and meanwhile the box may
@@ -214,6 +234,6 @@ function buildLabel(info, version) {
 module.exports = {
   REPO, FEED_TAG, FEED_URL, ASSET_PREFIX, RELEASES_API, RELEASES_PAGE,
   parseVersion, compareVersions, isNewer, assetParts, pickWindowsAsset, parseReleases, tagFeedUrl,
-  DAY_MS, IDLE_SECONDS, isRelease, dueForCheck, canInstallNow, needsAdmin, autoStep, mayInstallNow, needsRecheck, newestKnown,
+  DAY_MS, IDLE_SECONDS, isRelease, dueForCheck, canInstallNow, needsAdmin, autoStep, mayInstallNow, needsRecheck, partFileName, isOldPart, newestKnown,
   silentInstallCommand, channelOf, buildLabel
 };

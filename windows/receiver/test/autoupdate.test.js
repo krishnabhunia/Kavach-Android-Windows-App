@@ -168,3 +168,20 @@ test('the box and the window are asked again just before the app closes to insta
   assert.ok(body.indexOf('mayInstallNow(now)') < body.indexOf('spawn('));
   assert.match(read('src/main.js'), /autoTick\(\{ \.\.\.now\(\), live: now \}\)/);
 });
+
+test('a background download and a by-hand update never share a part file', () => {
+  const a = u.partFileName('KavachDesktop-1.24.0-portable.exe', 'a1b2');
+  const b = u.partFileName('KavachDesktop-1.24.0-portable.exe', 'c3d4');
+  assert.equal(a, 'KavachDesktop-1.24.0-portable.exe.a1b2.part');
+  assert.notEqual(a, b);
+  const now = 1800000000000;
+  const old = now - 6 * 60 * 60 * 1000 - 1;
+  assert.equal(u.isOldPart(a, 'KavachDesktop-1.24.0-portable.exe', old, now), true);
+  assert.equal(u.isOldPart(a, 'KavachDesktop-1.24.0-portable.exe', now - 60000, now), false);   // a download that is running
+  assert.equal(u.isOldPart('KavachDesktop-1.24.0-portable.exe', 'KavachDesktop-1.24.0-portable.exe', old, now), false);   // the exe itself
+  assert.equal(u.isOldPart('notes.part', 'KavachDesktop-1.24.0-portable.exe', old, now), false);   // somebody else's file
+  assert.equal(u.isOldPart(a, '', old, now), false);
+  const src = read('src/updater.js');
+  assert.doesNotMatch(src, /dest \+ '\.part'/);
+  assert.equal(src.split('newPartFile(dir, asset.name)').length - 1, 2);   // the background download and the by-hand update
+});
