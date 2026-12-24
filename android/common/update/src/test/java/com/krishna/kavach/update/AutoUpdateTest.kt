@@ -102,4 +102,21 @@ class AutoUpdateTest {
         assertEquals("today, 03:12", UpdateText.lastChecked(at, at + 3_600_000L, kolkata))
         assertEquals("25-Dec-2026, 03:12", UpdateText.lastChecked(at, at + 2 * 86_400_000L, kolkata))
     }
+
+    @Test
+    fun everyDownloadGetsAFileOfItsOwn() {
+        val a = AutoUpdate.apkFileName("KavachKid", "1.24.0", "a1")
+        val b = AutoUpdate.apkFileName("KavachKid", "1.24.0", "b2")
+        assertEquals("KavachKid_1.24.0_a1.apk", a)
+        assertTrue(a != b)   // the daily job and "Check now" never share a file
+    }
+
+    @Test
+    fun onlyOldLeftOversAreClearedAway() {
+        val now = 1_800_000_000_000L
+        assertFalse(AutoUpdate.isStaleApk(now, now))                                    // being written right now
+        assertFalse(AutoUpdate.isStaleApk(now - AutoUpdate.STALE_APK_MS, now))          // exactly at the limit: kept
+        assertTrue(AutoUpdate.isStaleApk(now - AutoUpdate.STALE_APK_MS - 1, now))
+        assertFalse(AutoUpdate.isStaleApk(now + 60_000L, now))                          // clock set back: kept
+    }
 }

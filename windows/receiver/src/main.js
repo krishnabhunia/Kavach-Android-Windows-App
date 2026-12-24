@@ -122,7 +122,8 @@ function tellUpdateChanged() {
 
 async function autoUpdateTick() {
   try {
-    const changed = await updater.autoTick({ auto: readSettings().autoUpdate, window: windowUse() });
+    const now = () => ({ auto: readSettings().autoUpdate === true, window: windowUse() });
+    const changed = await updater.autoTick({ ...now(), live: now });
     if (changed) tellUpdateChanged();
   } catch (e) {
     log('Automatic update step failed', e);

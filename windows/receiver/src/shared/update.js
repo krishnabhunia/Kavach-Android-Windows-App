@@ -158,6 +158,15 @@ function autoStep(s) {
 }
 
 /**
+ * Asked again at the last moment before the app closes itself to install:
+ * reading the feed and checking the file take time, and meanwhile the box may
+ * have been unticked or the window opened again. [now] is { auto, window }.
+ */
+function mayInstallNow(now) {
+  return !!now && now.auto === true && canInstallNow(now.window);
+}
+
+/**
  * After a restart the found update is no longer in memory. When a newer full
  * release is known from the last check and no download is waiting to bring it
  * back, the feed is read again at once instead of a day later - otherwise an
@@ -205,6 +214,6 @@ function buildLabel(info, version) {
 module.exports = {
   REPO, FEED_TAG, FEED_URL, ASSET_PREFIX, RELEASES_API, RELEASES_PAGE,
   parseVersion, compareVersions, isNewer, assetParts, pickWindowsAsset, parseReleases, tagFeedUrl,
-  DAY_MS, IDLE_SECONDS, isRelease, dueForCheck, canInstallNow, needsAdmin, autoStep, needsRecheck, newestKnown,
+  DAY_MS, IDLE_SECONDS, isRelease, dueForCheck, canInstallNow, needsAdmin, autoStep, mayInstallNow, needsRecheck, newestKnown,
   silentInstallCommand, channelOf, buildLabel
 };

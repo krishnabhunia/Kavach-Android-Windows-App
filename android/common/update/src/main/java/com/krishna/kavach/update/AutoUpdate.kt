@@ -16,6 +16,19 @@ object AutoUpdate {
     /** Android 12: the first release that lets an app update itself without a confirmation. */
     const val SILENT_FROM_SDK = 31
 
+    /** A downloaded APK older than this belongs to no running attempt and may be cleared away. */
+    const val STALE_APK_MS = 6 * 60 * 60 * 1000L
+
+    /**
+     * Every download gets a file of its own ([token] is unique per attempt), so two
+     * attempts running at the same time - the daily job, "Check now", a tap on
+     * "Update to x.y.z" - can never write to, or delete, each other's file.
+     */
+    fun apkFileName(appKey: String, version: String, token: String): String = "${appKey}_${version}_$token.apk"
+
+    /** True for a left-over download that no attempt can still be using. A clock set back never makes a file stale. */
+    fun isStaleApk(lastModified: Long, now: Long): Boolean = now - lastModified > STALE_APK_MS
+
     enum class Step {
         /** Nothing to do: the box is unticked, or there is no newer full release. */
         NOTHING,

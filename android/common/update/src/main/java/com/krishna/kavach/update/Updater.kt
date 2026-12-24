@@ -23,6 +23,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import java.io.File
+import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -43,6 +44,20 @@ object Updater {
     private const val WORK_NOW = "kavach-update-now"
 
     private val executor = Executors.newSingleThreadExecutor()
+
+    /** One automatic install at a time: the daily job and "Check now" can run side by side. */
+    private val silentLock = Any()
+
+    /**
+     * A file of its own for one download. Only left-overs that no attempt can
+     * still be using are cleared away, never another attempt's file.
+     */
+    private fun newApkFile(app: Context, appKey: String, version: String): File {
+        val dir = File(app.cacheDir, "updates").apply { mkdirs() }
+        val now = System.currentTimeMillis()
+        dir.listFiles()?.filter { AutoUpdate.isStaleApk(it.lastModified(), now) }?.forEach { it.delete() }
+        return File(dir, AutoUpdate.apkFileName(appKey, version, UUID.randomUUID().toString()))
+    }
     private val main = Handler(Looper.getMainLooper())
 
     fun currentVersion(ctx: Context): String = try {
@@ -146,21 +161,25 @@ object Updater {
     ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) throw IllegalStateException("silent install needs Android 12")
         val app = ctx.applicationContext
-        val dir = File(app.cacheDir, "updates")
-        dir.listFiles()?.forEach { it.delete() }   // keep only the APK being installed
-        val file = File(dir, "${appKey}_${update.version}.apk")
-        UpdateClient.download(update, file, userAgent(app, appKey))
-        if (!UpdatePrefs.isAuto(app) || !stillWanted()) {
-            Log.i(TAG, "\"Update automatically\" was unticked during the download; nothing is installed")
-            file.delete()
-            return true
+        synchronized(silentLock) {
+            if (!UpdatePrefs.isAuto(app) || !stillWanted()) return true   // unticked while waiting for another attempt
+            val file = newApkFile(app, appKey, update.version)
+            try {
+                UpdateClient.download(update, file, userAgent(app, appKey))
+                if (!UpdatePrefs.isAuto(app) || !stillWanted()) {
+                    Log.i(TAG, "\"Update automatically\" was unticked during the download; nothing is installed")
+                    return true
+                }
+                if (waitWhileOnScreen && SilentInstaller.onScreen()) {
+                    Log.i(TAG, "$appName was opened during the download; the install waits until it is closed")
+                    return false
+                }
+                SilentInstaller.install(app, file, update.version, appName)   // copies the file into Android's installer
+                return true
+            } finally {
+                file.delete()   // this attempt's own file only
+            }
         }
-        if (waitWhileOnScreen && SilentInstaller.onScreen()) {
-            Log.i(TAG, "$appName was opened during the download; the install waits until it is closed")
-            return false
-        }
-        SilentInstaller.install(app, file, update.version, appName)
-        return true
     }
 
     /**
@@ -184,9 +203,9 @@ object Updater {
         status("Downloading $appName ${update.version}…")
         val app = activity.applicationContext
         executor.execute {
-            val dir = File(app.cacheDir, "updates")
-            dir.listFiles()?.forEach { it.delete() }   // keep only the APK being installed
-            val file = File(dir, "${appKey}_${update.version}.apk")
+            // Android's installer reads this file after the user confirms, so it is left in place;
+            // a later attempt clears it away once it is old.
+            val file = newApkFile(app, appKey, update.version)
             try {
                 UpdateClient.download(update, file, userAgent(app, appKey))
                 main.post {
@@ -205,6 +224,7 @@ object Updater {
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Update download failed", e)
+                file.delete()
                 main.post { status("Download failed: ${e.message ?: e.javaClass.simpleName}") }
             }
         }
@@ -255,7 +275,7 @@ object Updater {
         val app = activity.applicationContext
         executor.execute {
             val name = "${appKey}_${update.version}.apk"
-            val tmp = File(File(app.cacheDir, "updates").apply { mkdirs() }, name)
+            val tmp = newApkFile(app, appKey, update.version)
             try {
                 UpdateClient.download(update, tmp, userAgent(app, appKey))   // SHA-256 checked
                 val values = ContentValues().apply {

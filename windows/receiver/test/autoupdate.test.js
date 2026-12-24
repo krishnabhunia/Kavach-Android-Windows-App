@@ -105,7 +105,8 @@ test('the page no longer checks on a timer; the main process checks once a day',
   assert.doesNotMatch(app, /setInterval\(checkForUpdate/);
   assert.doesNotMatch(app, /UPDATE_CHECK_EVERY_MS/);
   const main = read('src/main.js');
-  assert.match(main, /updater\.autoTick\(\{ auto: readSettings\(\)\.autoUpdate, window: windowUse\(\) \}\)/);
+  assert.match(main, /const now = \(\) => \(\{ auto: readSettings\(\)\.autoUpdate === true, window: windowUse\(\) \}\);/);
+  assert.match(main, /updater\.autoTick\(\{ \.\.\.now\(\), live: now \}\)/);
   const updater = read('src/updater.js');
   assert.match(updater, /if \(autoBusy \|\| busy \|\| !app\.isPackaged \|\| !env \|\| !env\.auto\) return false;/);
   assert.match(updater, /dueForCheck\(Date\.now\(\), st\.lastCheck\)/);
@@ -148,4 +149,22 @@ test('after a restart a known newer release is looked up again, so the button co
   assert.equal(u.needsRecheck({ ...s, latest: null }), false);
   assert.equal(u.needsRecheck(null), false);
   assert.match(read('src/updater.js'), /if \(dueForCheck\(Date\.now\(\), st\.lastCheck\) \|\| recheck\) \{/);
+});
+
+test('the box and the window are asked again just before the app closes to install', () => {
+  const idle = { hidden: true, minimized: false, idleSeconds: 0, unfocusedSeconds: 0 };
+  const inUse = { hidden: false, minimized: false, idleSeconds: 3, unfocusedSeconds: 0 };
+  assert.equal(u.mayInstallNow({ auto: true, window: idle }), true);
+  assert.equal(u.mayInstallNow({ auto: false, window: idle }), false);     // unticked meanwhile
+  assert.equal(u.mayInstallNow({ auto: true, window: inUse }), false);     // opened again meanwhile
+  assert.equal(u.mayInstallNow({ auto: 'yes', window: idle }), false);
+  assert.equal(u.mayInstallNow({ auto: true }), false);
+  assert.equal(u.mayInstallNow(null), false);
+  const src = read('src/updater.js');
+  const body = src.slice(src.indexOf('async function installStaged('), src.indexOf('async function autoTick('));
+  // asked after the file check and before either way of closing the app
+  assert.ok(body.indexOf('sha256File(') < body.indexOf('mayInstallNow(now)'));
+  assert.ok(body.indexOf('mayInstallNow(now)') < body.indexOf('app.relaunch('));
+  assert.ok(body.indexOf('mayInstallNow(now)') < body.indexOf('spawn('));
+  assert.match(read('src/main.js'), /autoTick\(\{ \.\.\.now\(\), live: now \}\)/);
 });

@@ -19,7 +19,7 @@ const { Readable, Transform } = require('stream');
 const { pipeline } = require('stream/promises');
 const {
   FEED_URL, RELEASES_API, RELEASES_PAGE, isNewer, compareVersions, pickWindowsAsset, parseReleases, tagFeedUrl,
-  dueForCheck, canInstallNow, needsAdmin, autoStep, needsRecheck, silentInstallCommand, isRelease
+  dueForCheck, canInstallNow, needsAdmin, autoStep, mayInstallNow, needsRecheck, silentInstallCommand, isRelease
 } = require('./shared/update.js');
 
 const STATE_FILE = 'update-state.json';
@@ -248,14 +248,23 @@ async function stage(asset) {
   writeState({ staged: { version: asset.version, file: dest, sha256: asset.sha256, url: asset.url, name: asset.name }, note: null });
 }
 
-/** Installs the staged download with no wizard and brings the app back. Resolves false when it could not start. */
-async function installStaged(staged, hidden) {
+/**
+ * Installs the staged download with no wizard and brings the app back. Resolves false when it did not start.
+ * [live] gives { auto, window } as they are now; it is asked after the file check, just before the app closes.
+ */
+async function installStaged(staged, live) {
   if (!staged || !fs.existsSync(staged.file) || (await sha256File(staged.file)) !== staged.sha256) {
     log('the downloaded update is missing or changed; it is downloaded again');
     found = null;
     writeState({ staged: null, lastCheck: 0 });   // the next tick checks again and downloads afresh
     return false;
   }
+  const now = live();
+  if (!mayInstallNow(now)) {
+    log('the box was unticked or the window is in use again; the update waits');
+    return false;
+  }
+  const hidden = !!(now.window && now.window.hidden);
   if (isPortable()) {
     app.relaunch({ execPath: staged.file, args: hidden ? ['--hidden'] : [] });
     app.exit(0);
@@ -280,11 +289,13 @@ async function installStaged(staged, hidden) {
 
 /**
  * One step of "Update automatically"; main calls it every few minutes.
- * [env]: { auto, window: { hidden, minimized, idleSeconds, unfocusedSeconds } }.
+ * [env]: { auto, window: { hidden, minimized, idleSeconds, unfocusedSeconds }, live }.
+ * [env.live] returns { auto, window } as they are at that moment; a step that takes time asks it again.
  * Resolves true when something the page shows has changed.
  */
 async function autoTick(env) {
   if (autoBusy || busy || !app.isPackaged || !env || !env.auto) return false;
+  const live = () => (typeof env.live === 'function' ? env.live() : env) || {};
   autoBusy = true;
   try {
     let st = readState();
@@ -297,6 +308,7 @@ async function autoTick(env) {
       if (r.error) { log(r.error); return false; }   // lastCheck is not written on a failure, so the next tick tries again
       st = readState();
       changed = true;
+      if (live().auto !== true) return true;   // unticked while the feed was read
     } else if (!found && st.staged && isRelease(st.staged.version) && isNewer(st.staged.version, app.getVersion())) {
       // After a restart the download is still waiting to be installed. The asset is checked again as a
       // feed entry would be, so "Update to vx.y.z" can also fetch it by hand.
@@ -308,14 +320,14 @@ async function autoTick(env) {
     const version = found ? found.version : null;
     const step = autoStep({
       auto: true, found: version, current: app.getVersion(), admin: isAdminInstall() || (!!version && st.manual === version),
-      staged: st.staged ? st.staged.version : null, canInstall: canInstallNow(env.window)
+      staged: st.staged ? st.staged.version : null, canInstall: canInstallNow(live().window)
     });
     if (step === 'download' && found && found.url) {
       await stage(found);
       return true;
     }
     if (step === 'install') {
-      const started = await installStaged(st.staged, !!(env.window && env.window.hidden));
+      const started = await installStaged(st.staged, live);
       return started || changed;
     }
     return changed;
