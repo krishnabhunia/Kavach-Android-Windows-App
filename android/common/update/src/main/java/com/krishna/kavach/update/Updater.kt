@@ -13,9 +13,12 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.FileProvider
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
@@ -24,8 +27,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * App updates from the Kavach repo's own GitHub Releases: check now, a daily
- * background check, and install through Android's own package installer.
+ * App updates from the Kavach repo's own GitHub Releases. With "Update
+ * automatically" ticked: one check a day and a silent install of a newer full
+ * release (see [AutoUpdate], [SilentInstaller]). Unticked: check and install
+ * only when the user asks, through Android's own package installer.
  * [appKey] is the app's name in latest.json ("KavachKid" / "KavachFamily").
  */
 object Updater {
@@ -34,6 +39,8 @@ object Updater {
     private const val WORK_NAME = "kavach-daily-update-check"
     const val KEY_APP = "app_key"
     const val KEY_NAME = "app_name"
+    const val KEY_WAIT = "wait_while_on_screen"
+    private const val WORK_NOW = "kavach-update-now"
 
     private val executor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -55,7 +62,7 @@ object Updater {
     fun checkBlocking(ctx: Context, appKey: String): AppUpdate? {
         val update = UpdateManifest.parse(UpdateClient.fetchManifest(userAgent(ctx, appKey)), appKey)
         val newer = update?.takeIf { Versions.isNewer(it.version, currentVersion(ctx)) }
-        UpdatePrefs.saveCheck(ctx, newer, System.currentTimeMillis())
+        UpdatePrefs.saveCheck(ctx, newer, System.currentTimeMillis(), update?.version)
         return newer
     }
 
@@ -73,18 +80,69 @@ object Updater {
         }
     }
 
-    /** Schedules (or cancels) the once-a-day check to match the user's setting. */
-    fun schedule(ctx: Context, appKey: String, appName: String) {
-        val wm = WorkManager.getInstance(ctx.applicationContext)
-        if (!UpdatePrefs.isDaily(ctx)) {
+    private fun work(appKey: String, appName: String, waitWhileOnScreen: Boolean) =
+        workDataOf(KEY_APP to appKey, KEY_NAME to appName, KEY_WAIT to waitWhileOnScreen)
+
+    private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+
+    /**
+     * Schedules the once-a-day job while "Update automatically" is ticked, and
+     * cancels it when it is not. [waitWhileOnScreen]: never install while the
+     * app is in front of the user (Kavach Family); the job then tries again
+     * after 30 minutes, and at growing intervals, until the app is closed.
+     */
+    fun schedule(ctx: Context, appKey: String, appName: String, waitWhileOnScreen: Boolean = false) {
+        val app = ctx.applicationContext
+        UpdatePrefs.noteInstalled(app, currentVersion(app), System.currentTimeMillis())
+        val wm = WorkManager.getInstance(app)
+        if (!UpdatePrefs.isAuto(app)) {
             wm.cancelUniqueWork(WORK_NAME)
+            wm.cancelUniqueWork(WORK_NOW)
             return
         }
         val req = PeriodicWorkRequestBuilder<UpdateWorker>(1, TimeUnit.DAYS)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setInputData(workDataOf(KEY_APP to appKey, KEY_NAME to appName))
+            .setConstraints(online)
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.MINUTES)
+            .setInputData(work(appKey, appName, waitWhileOnScreen))
             .build()
-        wm.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, req)
+        // UPDATE keeps the running daily rhythm and only replaces the job's settings.
+        wm.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, req)
+    }
+
+    /** "Check now" with the box ticked: the same job, once, right away. */
+    fun runNow(ctx: Context, appKey: String, appName: String, waitWhileOnScreen: Boolean) {
+        val req = OneTimeWorkRequestBuilder<UpdateWorker>()
+            .setConstraints(online)
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.MINUTES)
+            .setInputData(work(appKey, appName, waitWhileOnScreen))
+            .build()
+        WorkManager.getInstance(ctx.applicationContext).enqueueUniqueWork(WORK_NOW, ExistingWorkPolicy.REPLACE, req)
+    }
+
+    /** What "Update automatically" does with [update] on this phone, right now. */
+    fun nextStep(ctx: Context, update: AppUpdate?, waitWhileOnScreen: Boolean): AutoUpdate.Step = AutoUpdate.decide(
+        auto = UpdatePrefs.isAuto(ctx),
+        found = update?.version,
+        current = currentVersion(ctx),
+        sdk = Build.VERSION.SDK_INT,
+        targetSdk = ctx.applicationInfo.targetSdkVersion,
+        mayInstallPackages = SilentInstaller.mayInstallPackages(ctx),
+        onScreen = SilentInstaller.onScreen(),
+        waitWhileOnScreen = waitWhileOnScreen
+    )
+
+    /**
+     * Blocking: downloads [update] (SHA-256 checked) and installs it with no
+     * screen. Throws on any failure, so the daily job tries again later.
+     */
+    fun installSilentlyBlocking(ctx: Context, appKey: String, appName: String, update: AppUpdate) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) throw IllegalStateException("silent install needs Android 12")
+        val app = ctx.applicationContext
+        val dir = File(app.cacheDir, "updates")
+        dir.listFiles()?.forEach { it.delete() }   // keep only the APK being installed
+        val file = File(dir, "${appKey}_${update.version}.apk")
+        UpdateClient.download(update, file, userAgent(app, appKey))
+        SilentInstaller.install(app, file, update.version, appName)
     }
 
     /**

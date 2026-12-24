@@ -3,6 +3,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Android 12+: lets this app install its own update with no confirmation screen. -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -29,6 +31,11 @@
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="@string/settings" />
+        <!-- Android's answer to a silent self-update (Settings › Updates › Update automatically). -->
+        <receiver
+            android:name="com.krishna.kavach.update.InstallResultReceiver"
+            android:exported="false" />
+
         <!-- Hands a downloaded update APK to Android's installer (Updates section). -->
         <provider
             android:name="androidx.core.content.FileProvider"

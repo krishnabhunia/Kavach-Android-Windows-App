@@ -23,6 +23,7 @@ object Permissions {
     const val LOCATION = "location"
     const val BATTERY = "battery"
     const val NOTIFICATIONS = "notifications"
+    const val INSTALL = "install"
 
     fun granted(c: Context, p: String) = ContextCompat.checkSelfPermission(c, p) == PackageManager.PERMISSION_GRANTED
 
@@ -39,6 +40,11 @@ object Permissions {
     fun notificationsOn(c: Context): Boolean =
         runCatching { NotificationManagerCompat.from(c).areNotificationsEnabled() }.getOrDefault(true)
 
+    /** "Install unknown apps" for Kavach Kid: without it Android asks for a tap on every update. */
+    fun mayInstallUpdates(c: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            runCatching { c.packageManager.canRequestPackageInstalls() }.getOrDefault(true)
+
     fun check(c: Context): List<PermItem> = listOf(
         PermItem(SMS, "SMS", "", granted(c, Manifest.permission.RECEIVE_SMS) && granted(c, Manifest.permission.READ_SMS)),
         PermItem(CALLS, "Call log", "", granted(c, Manifest.permission.READ_CALL_LOG) && granted(c, Manifest.permission.READ_PHONE_STATE)),
@@ -46,7 +52,9 @@ object Permissions {
         PermItem(LOCATION, "Location", "\"Allow all the time\" is needed for Locate when the screen is off",
             foregroundLocation(c) && backgroundLocation(c)),
         PermItem(BATTERY, "Battery", "Unrestricted stops Android pausing Kavach", batteryUnrestricted(c)),
-        PermItem(NOTIFICATIONS, "Notifications", "", notificationsOn(c))
+        PermItem(NOTIFICATIONS, "Notifications", "", notificationsOn(c)),
+        PermItem(INSTALL, "Install updates",
+            "Allow \"Install unknown apps\" for Kavach Kid. Needed once, so updates can install by themselves", mayInstallUpdates(c))
     )
 
     /** How many items need attention (pure, unit-tested). */

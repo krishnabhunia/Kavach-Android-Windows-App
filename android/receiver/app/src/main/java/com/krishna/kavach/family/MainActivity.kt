@@ -214,7 +214,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         AlertWorker.schedule(this)
-        Updater.schedule(this, APP_KEY, getString(R.string.app_name))
+        Updater.schedule(this, APP_KEY, getString(R.string.app_name), waitWhileOnScreen = true)
         // Back from Settings: the account may have been switched or signed out.
         if (addingKey == null && binding.authGroup.visibility != View.VISIBLE &&
             Accounts.activeKey(this) != repo?.accountKey) showActive()
@@ -401,7 +401,11 @@ class MainActivity : AppCompatActivity() {
     private fun renderDeviceInfo() {
         val d = devices.firstOrNull { it.childId == selectedChildId }
         binding.deviceInfo.text = if (d == null) "" else
-            FamilyText.battery(d.batteryLevel, d.charging) + " · " + FamilyText.ago(d.lastSeen, System.currentTimeMillis())
+            listOf(
+                FamilyText.battery(d.batteryLevel, d.charging),
+                FamilyText.ago(d.lastSeen, System.currentTimeMillis()),
+                FamilyText.kidShort(d.appVersion)
+            ).filter { it.isNotEmpty() }.joinToString(" · ")
     }
 
     // --- Duplicate pairing merge ---

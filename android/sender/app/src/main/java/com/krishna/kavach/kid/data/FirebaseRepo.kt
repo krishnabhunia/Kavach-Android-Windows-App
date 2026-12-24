@@ -11,6 +11,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
 import com.krishna.kavach.kid.BuildConfig
+import com.krishna.kavach.update.AutoUpdate
 import java.util.Date
 
 /**
@@ -57,13 +58,35 @@ class FirebaseRepo {
         val data = mutableMapOf<String, Any>(
             "deviceUid" to uid,
             "name" to android.os.Build.MODEL,
-            // The parent cannot open this phone to look, so the app says which version it is.
-            "appVersion" to BuildConfig.VERSION_NAME,
+            // The parent cannot open this phone to look, so the app says exactly which build it is.
+            *versionFields().toList().toTypedArray(),
             "lastSeen" to FieldValue.serverTimestamp()
         )
         if (!hwId.isNullOrBlank()) data["hwId"] = hwId
         deviceRef(uid).set(data, SetOptions.merge())
             .addOnFailureListener { e -> report("Device registration", e, onError) }
+    }
+
+    /**
+     * The exact build this phone runs. appVersion (x.y.z) is what the parent apps
+     * compare; appBuild also names a beta ("1.24.0-beta.412"), which carries the
+     * same x.y.z as the release it leads to.
+     */
+    private fun versionFields(): Map<String, Any> = mapOf(
+        "appVersion" to BuildConfig.VERSION_NAME,
+        "appVersionCode" to BuildConfig.VERSION_CODE,
+        "appBuild" to BuildConfig.BUILD_LABEL,
+        "appChannel" to (if (AutoUpdate.channel(BuildConfig.BUILD_LABEL) == "Beta") "beta" else "release"),
+        "appBuiltOn" to BuildConfig.RELEASE_DATE
+    )
+
+    /** Right after an update: the new build at once, with when this phone changed to it. */
+    fun reportVersion(uid: String, updatedAt: Long?) {
+        val data = versionFields().toMutableMap()
+        data["lastSeen"] = FieldValue.serverTimestamp()
+        if (updatedAt != null && updatedAt > 0) data["appUpdatedAt"] = Timestamp(Date(updatedAt))
+        deviceRef(uid).set(data, SetOptions.merge())
+            .addOnFailureListener { e -> Log.e(TAG, "Version report after the update failed", e) }
     }
 
     fun updateFcmToken(uid: String, token: String) {
@@ -135,9 +158,8 @@ class FirebaseRepo {
                 ),
                 // Every battery report doubles as a heartbeat for the parents' "silent for 24 h" alert,
                 // and repeats the app version so an in-place update shows up without a re-pair.
-                "appVersion" to BuildConfig.VERSION_NAME,
                 "lastSeen" to FieldValue.serverTimestamp()
-            ),
+            ) + versionFields(),
             SetOptions.merge()
         ).addOnSuccessListener { onDone(true) }
             .addOnFailureListener { e -> Log.e(TAG, "Battery update failed", e); onDone(false) }
